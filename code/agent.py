@@ -5,7 +5,7 @@ from allocate import decide
 from tools import Tools
 from verify import check, sources
 from judge import numbers
-from grounding import ground, rollout
+from grounding import ground
 from requirements_check import omissions, review
 
 PROMPT = """Investigate the request. Return ONE JSON action {"tool":"name","args":{}}.
@@ -43,9 +43,10 @@ Cite records with source_id and detail. Creative entries need ad_variant_id,elem
 proposed_change,reference,reason,source_id. Cite exact visual, timestamp or copy.
 Ordinary regional or ad rankings are not experiments. Use comparisons_json: [] unless
 there is a recorded test or a genuine proposed experiment. Never invent an ID.
-For ordinary decisions start rationale with [[rollout]] and add qualitative context.
-This inserts verified numbers, rejected volume leaders and citations. Do not type
-numbers in rationale or evidence details, including dollar amounts or percentages.
+Python automatically adds the budget, funded placements, rejected volume leaders
+and citations. Give only qualitative reasoning and what would change the plan.
+Never repeat figures or insert placeholders. Cite delivery IDs as source_id for
+specific disputed measurements. Python adds the corresponding delivery facts.
 For comparisons provide status analyzed or proposed, comparison_id (null for proposed),
 arms,varied,held_fixed string lists and finding or decision_rule. Python adds each arm’s counts and metrics. Provide qualitative interpretation, avoid causal claims for compromised tests. For proposals give two distinct arms and nonempty varied and held_fixed.
 Include the literal objective and secondary_metric identifiers in decision_rule,
@@ -53,9 +54,7 @@ specifying improvement and the protected limit. Omit pricing and timing fields.
 Python computes costs and timing. Use calculate_test_feasibility() after allocate to see both arms plus fees
 and check remaining budget and timing when requested. Explain what changes your plan.
 Use qualitative prose in rationale, evidence details, analyzed findings and creative reasons.
-For measured figures insert a standalone sentence [[delivery_123]]. using the actual ID.
-Python expands each token with the exact audience eligibility, scope, spend, outcome,
-primary and secondary metrics and citations. Put dates and timestamps in structured fields.
+Put dates and timestamps in structured fields.
 Address every part of the question, including all completed comparisons, requested
 tests, creative edits and specific disputed claims. An independent reviewer checks every
 sentence. Only quote supported numbers. Reserve time to submit and one correction within 12 actions."""
@@ -80,7 +79,7 @@ def submit(t, x, locked, args, history):
     for a in args['comparisons_json']:
         if a['status']=='analyzed':
             require(a.get('comparison_id'),
-                    'No test ID. For regional rankings use comparisons_json: [], rationale "[[rollout]]" plus qualitative context and no digits in evidence details.')
+                    'No test ID. For regional rankings use comparisons_json: [], qualitative rationale and no digits in evidence details.')
             t.tests(a['comparison_id'])
         for k in ('arms','varied','held_fixed'):
             require(isinstance(a[k],list) and all(isinstance(v,str) for v in a[k]),k)
@@ -121,7 +120,7 @@ def run_agent(e, cache, choose=None):
             elif name=='allocate':
                 locked = None
                 x, locked = allocate(t,**args)
-                result = dict(locked,rollout_summary=rollout(e,locked)[0],
+                result = dict(locked,
                               allocated_usd=round(sum(v['allocation_usd'] for v in locked['allocations_json']),2))
             elif name=='calculate_test_feasibility':
                 from feasibility import feasibility
@@ -158,9 +157,8 @@ def run_agent(e, cache, choose=None):
         except (KeyError,ValueError,TypeError,ArithmeticError,SyntaxError,AttributeError,IndexError) as err:
             event['error'] = str(err)[:200]
             if name=='submit_plan' and locked is not None:
-                event['repair'] = ('Use [[rollout]] in rationale instead of literal numbers. '
+                event['repair'] = ('Write only qualitative rationale. Python adds verified figures. '
                                    'Write evidence details without digits. Do not turn rankings into tests.')
-                event['verified_rollout'] = rollout(e,locked)[0]
             failures += int(name=='submit_plan')
         history.append(event)
         if failures>=2:

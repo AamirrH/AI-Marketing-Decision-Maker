@@ -103,7 +103,7 @@ class AgentTests(unittest.TestCase):
 
     def test_regional_ranking_retry(self):
         e = self.store.start(self.requests[13])
-        args = dict(rationale='[[rollout]] Revisit after updated evidence.',
+        args = dict(rationale='Revisit after updated evidence.',
                     evidence_refs_json=[dict(source_id='scope_57',detail='Pacific inventory')],
                     creative_recommendations_json=[],comparisons_json=[])
         invalid = dict(args,comparisons_json=[dict(status='analyzed',comparison_id=None)])
@@ -115,7 +115,8 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(trace['actions'][0]['result']['allocated_usd'],157)
         self.assertIn('US Pacific ad_58',plan['rationale'])
         self.assertIn('20/25',plan['rationale'])
-        self.assertIn('USD 3 remaining',plan['rationale'])
+        self.assertEqual(plan['rationale'].count('USD 3 remaining'),1)
+        self.assertIn('Revisit after updated evidence.',plan['rationale'])
         self.assertIn('delivery_227',{v['source_id'] for v in plan['evidence_refs_json']})
 
     def test_feedback(self):

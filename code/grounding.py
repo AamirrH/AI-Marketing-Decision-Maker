@@ -41,7 +41,7 @@ def rollout(e, locked):
     for sid, group in metrics.items():
         if not scopes[sid]['eligible']:
             continue
-        top = max((m['qualifying_outcomes'] or 0 for m in group),default=0)
+        top = max((m['qualifying_outcomes'] for m in group if m['qualifying_outcomes'] is not None),default=None)
         for m in group:
             aid = m['ad_variant_id']
             amount = amounts.get((sid,aid))
@@ -52,10 +52,11 @@ def rollout(e, locked):
                 continue
             status = 'passes' if s['meets_limit'] else 'fails'
             rate = (f"{s['numerator']}/{s['denominator']} ({s['value']}%) {status}"
-                    if s['value'] is not None else s['status'])
+                    if s['status']=='confirmed' and s['value'] is not None else s['status'])
             action = f"Book USD {amount:g}" if amount else 'Do not book'
             label = ' (most confirmed outcomes)' if leader else ''
-            lines.append(f"{scopes[sid]['region']} {aid}{label} had {n} confirmed outcomes. "
+            count = f'{n} confirmed outcomes' if n is not None else 'unconfirmed outcomes'
+            lines.append(f"{scopes[sid]['region']} {aid}{label} had {count}. "
                          f"{s['name']} {rate} against {s['operator']} {s['limit']:g}%. {action}.")
             ids.update([sid,*m['source_ids']])
             ids.update(d['delivery_id'] for d in e['deliveries']
@@ -95,15 +96,22 @@ def ground(e,x,args,locked=None):
         return ' '.join(pieces)
     for ref in list(refs):
         ref['detail'] = render(ref['detail'],source=ref['source_id'])
-    if '[[rollout]]' in out['rationale']:
-        before,after = out['rationale'].split('[[rollout]]',1)
+    prose = render(out['rationale'])
+    if locked is not None:
         sentence, keys = rollout(e,locked)
-        out['rationale'] = ' '.join(filter(None,[render(before.strip()),sentence,
-                                                 render(after.lstrip('. '))]))
-        refs.extend(dict(source_id=k,detail='Rollout evidence for '+k) for k in keys if k not in cited)
-        cited.update(keys)
+        # Only explicitly cited deliveries receive a detailed measurement sentence.
+        details = []
+        for key in sorted(cited.intersection(rows)):
+            text, ids = fact(e,x,rows[key])
+            if text not in prose:
+                details.append(text)
+                keys.extend(ids)
+        out['rationale'] = ' '.join([sentence,*details,prose])
+        for key in sorted(set(keys)-cited):
+            refs.append(dict(source_id=key,detail='Rollout evidence for '+key))
+            cited.add(key)
     else:
-        out['rationale'] = render(out['rationale'])
+        out['rationale'] = prose
     for a in out['comparisons_json']:
         if a['status']=='proposed':
             for key,value in feasibility(e,locked['unallocated_budget_usd']).items():
