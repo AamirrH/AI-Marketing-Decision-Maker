@@ -5,17 +5,20 @@ from media import ask, require
 from verify import sources
 
 
-def interpret(e, x, calls):
+def interpret(e, x, calls, cache):
     prompt = """Read the request and brief. Return an object with arrays markets, excluded
     (only explicit closed scope or ad IDs), comparisons, languages, windows, conflicts,
     deductions, contributions (objects ad_id, value, published_on, effective_on),
+    cleared (list of delivery IDs in manual whose active creative requirements are
+    demonstrably satisfied by the supplied assets and exact playback window, omit uncertain ones),
     counting_rule string, booleans forecast, uncertainty, test, creative, and test_terms
     object (prices, fees, result date). Check claims against visible evidence. Flag conflicts
     with structured fields, which take precedence. Never compute or infer missing prices."""
     ids = sources(e)
     def validate(a):
-        for k in 'markets excluded comparisons languages windows conflicts deductions contributions'.split():
+        for k in 'markets cleared excluded comparisons languages windows conflicts deductions contributions'.split():
             require(isinstance(a[k],list),k)
+        require(set(a['cleared'])<=set(x['manual']), 'creative clearance')
         require(set(a['excluded'])<=ids, 'excluded')
         for k in ('forecast','uncertainty','test','creative'):
             require(type(a[k]) is bool,k)
@@ -24,7 +27,9 @@ def interpret(e, x, calls):
             require(term['ad_id'] in ids and isinstance(term['value'],(int,float))
                     and all(re.fullmatch(r'\d{4}-\d\d-\d\d',term[k]) for k in
                             ('published_on','effective_on')), 'dated terms')
-    obj = ask(calls,'extract',prompt,e,validate)
+    paths = {p for d in e['deliveries'] for p in (d['media_path'] or '').splitlines() if p}
+    obj = ask(calls,'extract',prompt,dict(evidence=e, manual=x['manual'],
+              media={p:cache[p]['description'] for p in paths}),validate)
     if obj:
         for term in obj['contributions']:
             if max(term['published_on'],term['effective_on'])<=e['request']['as_of']:

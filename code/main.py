@@ -30,7 +30,7 @@ def run(gemini=False):
         e = store.collect(r)
         x = extract(e)
         calls = []
-        interpreted = gemini and interpret(e, x, calls)
+        interpreted = gemini and interpret(e, x, calls, cache)
         plan = decide(e, x)
         explain(e, x, plan)
         enriched = interpreted and review(e, plan, cache, calls)

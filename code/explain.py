@@ -71,6 +71,8 @@ def explain(e, x, plan):
                      f"${a['allocation_usd']}. {r['objective']} is {m['primary']['value']} "
                      f"({m['primary']['status']}) and {r['secondary_metric']} is "
                      f"{m['secondary']['value']}% against {r['secondary_operator']} {r['secondary_limit_pct']}%.")
+    if x['manual'] and not x['cleared']:
+        lines.append('Verify the served creative against the active placement requirements before booking.')
     if not lines:
         lines.append('Hold rollout. No supported booking fits the available budget and evidence.')
     lines.append('Reconsider after updated clearance or settled qualifying results within the limit.')

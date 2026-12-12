@@ -23,6 +23,8 @@ def decide(e, x):
         n, spend = m['qualifying_outcomes'], m['spend_usd']
         if block and n and spend and r['objective'] == 'max_confirmed_outcomes':
             p.update(value=floor(cap*n/spend), status='projected')
+        if any(a['delivery_id'] in x['manual'] and a['delivery_id'] not in x['cleared'] for a in ds):
+            continue
         if (not d['scope']['eligible'] or sid in x['excluded'] or aid in x['excluded']
                 or not m['secondary']['meets_limit'] or not n or n < x['minimum'] or not spend
                 or not p['value'] or p['value'] < 0 or limit.get('remaining_capacity') == 0):
