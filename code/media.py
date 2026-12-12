@@ -17,6 +17,8 @@ def ask(calls, stage, prompt, data, validate, media=None):
     if router.config:
         return router.ask(calls, stage, prompt, data, validate, media)
     model = (os.getenv('GEMINI_VIDEO_MODEL') if media else None) or os.environ['GEMINI_MODEL']
+    if not media and stage=='explain':
+        model = os.getenv('GEMINI_EXPLANATION_MODEL') or model
     if not re.fullmatch(r'[A-Za-z0-9._-]+', model):
         raise ValueError('model name')
     rates = [float(os.environ['GEMINI_'+k+'_USD_PER_MILLION']) for k in ('INPUT','OUTPUT')]

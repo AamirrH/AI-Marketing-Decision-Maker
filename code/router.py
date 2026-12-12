@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 from evidence import ROOT
 
-SETTINGS = {'OPENROUTER_API_KEY', 'VLM_MODEL', 'LLM_MODEL', 'EVALUATOR_MODEL',
+SETTINGS = {'OPENROUTER_API_KEY', 'VLM_MODEL', 'LLM_MODEL', 'EVALUATOR_MODEL', 'EXPLANATION_MODEL',
             'MAX_RETRIES', 'MAX_CONCURRENT_REQUESTS', 'BATCH_SIZE',
             'BATCH_PAUSE_SECONDS', 'REQUESTS_PER_MINUTE'}
 config = {}
@@ -89,6 +89,8 @@ def ask(calls, stage, prompt, data, validate, media):
     model = config['LLM_MODEL']
     if media:
         model = config['VLM_MODEL']
+    elif stage == 'explain':
+        model = config.get('EXPLANATION_MODEL') or model
     elif stage == 'evaluate':
         model = config.get('EVALUATOR_MODEL') or model
     parts = [dict(type='text', text=json.dumps(data,ensure_ascii=False,separators=(',',':')))]

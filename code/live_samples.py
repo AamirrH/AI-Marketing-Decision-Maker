@@ -43,7 +43,9 @@ def run(store, requests, live, allow_paid=False):
         print('Preview only. Use --openrouter to call the models.')
         return 0
     router.configure()
-    if not allow_paid and any(not router.config[k].endswith(':free') for k in ('LLM_MODEL','VLM_MODEL')):
+    if not allow_paid and any(not model.endswith(':free') for model in (
+            router.config['LLM_MODEL'],router.config['VLM_MODEL'],
+            router.config.get('EXPLANATION_MODEL') or router.config['LLM_MODEL'])):
         raise SystemExit('Select :free models or explicitly opt in with --allow-paid.')
     folder = BASE/datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     folder.mkdir(parents=True)

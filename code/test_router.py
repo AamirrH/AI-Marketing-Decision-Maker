@@ -83,3 +83,20 @@ class RouterTests(unittest.TestCase):
         self.assertEqual(event['reasoning_tokens'],2048)
         self.assertEqual(event['invalid'],'EmptyContent')
         self.assertNotIn('private',json.dumps(calls))
+
+    @patch.dict(router.config,dict(LLM_MODEL='planner:free',VLM_MODEL='video:free',
+                EXPLANATION_MODEL='writer',OPENROUTER_API_KEY='placeholder',
+                pacer=router.BatchPacer(5,10,15)),clear=True)
+    @patch('urllib.request.urlopen')
+    def test_writer_isolation(self,send):
+        from live_samples import run
+        with patch('router.configure'), self.assertRaisesRegex(SystemExit,'free'):
+            run(None,[],True)
+        send.assert_not_called()
+        calls = []
+        for stage in ('decision','explain','evaluate'):
+            send.return_value = io.BytesIO(json.dumps(dict(usage=dict(prompt_tokens=1,
+                completion_tokens=2,cost=0),choices=[dict(message=dict(content='{}'))])).encode())
+            ask(calls,stage,'test',dict(output_token_limit=500),lambda x:None)
+        self.assertEqual([c['model'] for c in calls],['planner:free','writer','planner:free'])
+        self.assertIsNone(calls[1]['reasoning_tokens'])
