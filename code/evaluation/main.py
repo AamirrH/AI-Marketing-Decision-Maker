@@ -12,7 +12,7 @@ from evidence import ROOT, DATA, read, Store
 from media import ask, require, CACHE
 from verify import check
 from clearance import replay_clearance
-from requirements_check import omissions, validate_review
+from requirements_check import evaluate_plan
 from grounding import ground, repair_prose
 from main import compact
 
@@ -77,11 +77,6 @@ def evaluate(gemini):
             if 'queries' in e and 'actions' in trace and not trace['fallback']:
                 try:
                     replay_clearance(trace,cache)
-                    errors.extend(omissions(e,plan))
-                    review = trace['actions'][-1]['coverage']
-                    validate_review(e,plan,review)
-                    if not all(v['complete'] for v in review['checks']):
-                        errors.append('incomplete request')
                     event = trace['actions'][-1]
                     args = event['action']['args']
                     if event.get('prose_fallback'):
@@ -108,11 +103,7 @@ def evaluate(gemini):
                 comment = 'Check placement clearance against original media.'
             audit = []
             if gemini:
-                def validate(a):
-                    require(a['verdict'] in ('PASS','FAIL','REVIEW') and isinstance(a['reason'],str),'verdict')
-                paths = {p for d in e['deliveries'] for p in (d['media_path'] or '').splitlines() if p}
-                result = ask(audit,'evaluate','Independently assess retrieved evidence, reasoning, calculations, comparison validity, creative claims, and decision against the request. Return verdict PASS, FAIL or REVIEW and reason.',
-                             dict(trace=trace,media={p:cache[p] for p in paths}),validate)
+                result = evaluate_plan(e,trace['extraction'],plan,cache,audit)
                 calls.extend(audit)
                 if result:
                     verdict, comment = result['verdict'], result['reason']

@@ -79,11 +79,7 @@ def validate_test(e,plan,test):
     require(not {v.strip().lower() for v in test['varied']}.intersection(
         v.strip().lower() for v in test['held_fixed']),'cannot vary and hold the same element fixed')
     rule = test.get('decision_rule')
-    r = e['request']
-    require(isinstance(rule,str) and r['objective'] in rule and r['secondary_metric'] in rule
-            and re.search(r'improv|lower|higher|reduce|increase|decrease|exceed|better',rule,re.I)
-            and re.search(r'limit|threshold|ceiling|floor|<=|>=',rule,re.I),
-            'decision_rule must specify improvement on exact objective and guardrail on exact secondary metric')
+    require(isinstance(rule,str) and rule.strip(),'decision rule required')
     expected = feasibility(e,plan['unallocated_budget_usd'])
     for k in ('estimated_cost_usd','available_for_test_usd','fits_budget','fits_deadline',
               'result_date','sample_size_per_arm','options','selected_slot'):

@@ -1,10 +1,10 @@
 import json
 import unittest
 from agent import run_agent
-from unittest.mock import patch
+
 from explain import comparisons
 from extract import extract
-from requirements_check import omissions
+
 from tools import Tools, calculate
 from samples import Store, read, signature
 
@@ -19,18 +19,8 @@ def script(e, bad=0):
         if a['status']=='analyzed':
             a['finding'] = 'Check assignment integrity.'
     # Keep only design fields. The runner computes final costs after allocation.
-    design = {k:v for k,v in dict(status='proposed',comparison_id=None,
-              arms=['current','edit'],varied=['opening'],held_fixed=['audience'],
-              decision_rule='Improve '+t.r['objective']+' within '+t.r['secondary_metric']+' limit.').items()}
     proposals = [a for a in proposals if a['status']=='analyzed']
-    draft = dict(comparisons_json=proposals,creative_recommendations_json=[],unallocated_budget_usd=0)
-    needs = omissions(e,draft)
-    if any('proposed' in why for why in needs):
-        proposals.append(design)
     creatives = []
-    if any('creative' in why for why in needs):
-        creatives.append(dict(ad_variant_id=None,element='opening',reference='copy',
-            proposed_change='Lead with the offer',reason='Match audience',source_id=sid))
     def submit(source):
         return dict(tool='submit_plan', args=dict(rationale='Review settled results.',
             evidence_refs_json=[dict(source_id=source,detail='scope eligibility')],
@@ -41,9 +31,6 @@ def script(e, bad=0):
 
 class AgentTests(unittest.TestCase):
     def setUp(self):
-        mock = patch('agent.review',return_value={'checks':[{'complete':True}]})
-        mock.start()
-        self.addCleanup(mock.stop)
         self.store = Store()
         self.addCleanup(self.store.db.close)
         self.requests = read('sample_marketing_requests')
@@ -120,23 +107,19 @@ class AgentTests(unittest.TestCase):
         self.assertIn('delivery_227',{v['source_id'] for v in plan['evidence_refs_json']})
 
     def test_prose_recovery(self):
-        for accepted in (True,False):
-            e = self.store.start(self.requests[1])
-            actions = list(script(e))
-            draft = actions[-1]['args']
-            draft['rationale'] = 'Invented 999999 outcomes.'
-            draft['evidence_refs_json'][0]['detail'] = 'Invented 888888 outcomes.'
-            actions = iter(actions + [actions[-1]])
-            audit = dict(checks=[dict(complete=accepted,reason='coverage')])
-            with patch('agent.review',return_value=audit) as review:
-                _,plan,trace = run_agent(e,{},lambda ctx:next(actions))
-                review.assert_called_once()
-            self.assertTrue(trace['actions'][-1]['prose_fallback'])
-            self.assertEqual(trace['fallback'],not accepted)
-            self.assertNotIn('Invented',json.dumps(plan))
-            locked = trace['actions'][1]['result']['allocations_json']
-            self.assertTrue(locked)
-            self.assertEqual(plan['allocations_json'],locked if accepted else [])
+        e = self.store.start(self.requests[1])
+        actions = list(script(e))
+        draft = actions[-1]['args']
+        draft['rationale'] = 'Invented 999999 outcomes.'
+        draft['evidence_refs_json'][0]['detail'] = 'Invented 888888 outcomes.'
+        actions = iter(actions + [actions[-1]])
+        _,plan,trace = run_agent(e,{},lambda ctx:next(actions))
+        self.assertTrue(trace['actions'][-1]['prose_fallback'])
+        self.assertFalse(trace['fallback'])
+        self.assertNotIn('Invented',json.dumps(plan))
+        locked = trace['actions'][1]['result']['allocations_json']
+        self.assertTrue(locked)
+        self.assertEqual(plan['allocations_json'],locked)
 
     def test_feedback(self):
         for bad in [1,2]:

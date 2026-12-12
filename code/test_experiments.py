@@ -69,8 +69,7 @@ class ExperimentTests(unittest.TestCase):
                     varied=test['changed_element'],held_fixed=test['held_fixed'],
                     finding='The cheaper variant missed the ceiling.')]))
         e['request'] = dict(e['request'],question='Analyze the completed comparison.')
-        with patch('agent.review',return_value={'checks':[{'complete':True}]}):
-            _,plan,trace = run_agent(e,{},choose)
+        _,plan,trace = run_agent(e,{},choose)
         self.assertFalse(trace['fallback'])
         self.assertIn('each visible experimental arm',trace['actions'][3]['error'])
         finding = plan['comparisons_json'][0]['finding']

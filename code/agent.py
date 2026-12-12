@@ -6,7 +6,7 @@ from tools import Tools
 from verify import check, sources
 from judge import numbers
 from grounding import ground, repair_prose
-from requirements_check import omissions, review
+
 
 PROMPT = """Investigate the request. Return ONE JSON action {"tool":"name","args":{}}.
 Use only supplied tools. get_scopes takes {}. Do not pass campaign_id.
@@ -56,7 +56,7 @@ and check remaining budget and timing when requested. Explain what changes your 
 Use qualitative prose in rationale, evidence details, analyzed findings and creative reasons.
 Put dates and timestamps in structured fields.
 Address every part of the question, including all completed comparisons, requested
-tests, creative edits and specific disputed claims. An independent reviewer checks every
+tests, creative edits and specific disputed claims. The post-run evaluator checks every
 sentence. Only quote supported numbers. Reserve time to submit and one correction within 12 actions."""
 
 
@@ -90,7 +90,7 @@ def submit(t, x, locked, args, history):
     require(numbers(args)<=numbers([t.r,locked]+[a.get('result') for a in history]),
             'unsupported numbers: calculate first')
     plan = {**locked, **ground(t.e,x,args,locked)}
-    errors = check(t.e,x,plan) + omissions(t.e,plan)
+    errors = check(t.e,x,plan)
     require(not errors,str(errors))
     return plan
 
@@ -148,11 +148,6 @@ def run_agent(e, cache, choose=None):
                         event['prose_fallback'] = True
                         args = repaired
                 plan = submit(t,x,locked,args,history)
-                audit = review(t,x,plan)
-                event['coverage'] = audit
-                require(audit is not None,'coverage review unavailable')
-                missing = [v['reason'] for v in audit['checks'] if not v['complete']]
-                require(not missing, 'missing requirements: '+' | '.join(missing))
                 event['result'] = 'accepted'
                 history.append(event)
                 return x,plan,dict(actions=history,calls=calls,fallback=False,

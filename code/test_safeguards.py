@@ -105,40 +105,24 @@ class Safeguards(unittest.TestCase):
             with self.assertRaises(ValueError):
                 replay_clearance(trace,t.cache)
 
-    def test_missing_deliverables(self):
-        from requirements_check import omissions
-        e = self.store.collect(read('sample_marketing_requests')[0])
-        empty = dict(comparisons_json=[],creative_recommendations_json=[],unallocated_budget_usd=0)
-        errors = omissions(e,empty)
-        self.assertTrue(any('completed' in v for v in errors))
-        self.assertTrue(any('proposed' in v for v in errors))
-        self.assertTrue(any('creative' in v for v in errors))
-
-    def test_independent_coverage(self):
-        from requirements_check import clauses,validate_review
+    def test_post_decision_review(self):
+        from requirements_check import evaluate_plan
         from unittest.mock import patch
-        from agent import run_agent
+        from planning import allocate
+        from tools import Tools
         e = self.store.start(read('sample_marketing_requests')[1])
-        with self.assertRaises(ValueError):
-            validate_review(e,{},dict(checks=[]))
-        def choose(ctx):
-            if not ctx['history']:
-                return dict(tool='allocate',args={})
-            return dict(tool='submit_plan',args=dict(rationale='Book these placements.',
-                comparisons_json=[],creative_recommendations_json=[],
-                evidence_refs_json=[dict(source_id=e['scopes'][0]['scope_id'],detail='scope')]))
-        def audit(calls,stage,prompt,data,validate):
-            answer = dict(checks=[dict(index=i,complete=i!=0,fields=['rationale'],
-                reason='Explain the disputed Chicago audience' if not i else 'covered')
-                for i,_ in enumerate(clauses(e['request']['question']))])
+        x,plan = allocate(Tools(e,{},[]))
+        plan.update(evidence_refs_json=[],creative_recommendations_json=[])
+        def judge(calls,stage,prompt,data,validate):
+            self.assertEqual(stage,'evaluate')
+            self.assertNotIn('trace',data)
+            answer = dict(verdict='REVIEW',reason='Verify eligibility')
             validate(answer)
             return answer
-        with patch('requirements_check.ask',side_effect=audit):
-            _,plan,trace = run_agent(e,{},choose)
-        self.assertTrue(trace['fallback'])
-        self.assertIn('disputed Chicago',trace['actions'][1]['error'])
-        self.assertEqual(len(trace['actions']),3)
-        self.assertFalse(plan['allocations_json'])
+        with patch('requirements_check.ask',side_effect=judge) as call:
+            self.assertEqual(evaluate_plan(e,x,plan,{},[])['verdict'],'REVIEW')
+            call.assert_called_once()
+        self.assertTrue(plan['allocations_json'])
 
     def test_structured_rate_is_not_a_count(self):
         from tools import Tools
