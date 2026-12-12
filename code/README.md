@@ -147,6 +147,47 @@ equal to the entire completion count indicates a reasoning-only response.
 EmptyContent alone does not establish why the text was missing. No reasoning
 text is saved. HTTP failures without a model response have no token breakdown.
 
+## Amazon Bedrock pilot
+
+Use the Bedrock Runtime Converse API with a Bedrock bearer token. The US
+inference profile can route across US regions. The identity needs model
+invocation permissions. Configure these names in the repository root .env
+or process environment. Process values take precedence. Replace the placeholder
+locally and keep the file out of Git and submission archives.
+
+```dotenv
+MODEL_PROVIDER=bedrock
+AWS_BEARER_TOKEN_BEDROCK=REPLACE_LOCALLY
+AWS_REGION=us-east-1
+BEDROCK_MODEL=us.amazon.nova-2-lite-v1:0
+```
+
+Preview without credentials or network access
+
+    python code/live_samples.py --case case_14
+
+Explicitly paid single-case pilot
+
+    python code/live_samples.py --case case_14 --bedrock --allow-paid
+
+Only the explicit flags enable live Bedrock use. The same pair is supported
+by main.py and evaluation/main.py. Use a text-only pilot first. The integration
+supports text and images. Uncached MP4 files stop processing because the
+selected model cannot verify soundtrack content. Full media runs require
+preexisting verified audiovisual descriptions, and direct MP4 inspection
+also requires a separate provider. A run can incur costs before encountering
+an unsupported asset. No automatic provider fallback occurs.
+
+The optional BEDROCK_MAX_USD setting defaults to 0.10 per process. Before
+each inference the client stops if previously reported estimates have reached
+the threshold. This is not a billing cap. A request can overshoot, restarts
+reset the counter, and missing usage can undercount charges. Estimates assume
+USD 0.30 input and 2.50 output per million tokens for US Nova 2 Lite.
+Confirm pricing and quotas in your AWS account. The case summary excludes
+preprocessing and standalone evaluation. Check media_calls.json separately.
+The client retries 429 and 503 twice with backoff. A 403 can indicate an
+expired credential, region mismatch or missing invocation permissions.
+
 ## Optional OpenRouter run
 
 Create .env beside the repository README, one KEY=value per line. Use
