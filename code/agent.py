@@ -5,7 +5,7 @@ from allocate import decide
 from tools import Tools
 from verify import check, sources
 from judge import numbers
-from grounding import ground, repair_prose
+from grounding import ground, template
 
 
 PROMPT = """Investigate the request. Return ONE JSON action {"tool":"name","args":{}}.
@@ -142,11 +142,6 @@ def run_agent(e, cache, choose=None):
                 result = dict(valid=not errors, violations=errors, expected=base['allocations_json'])
             elif name=='submit_plan':
                 require(locked is not None,'allocate first')
-                if failures or step == 11:
-                    repaired = repair_prose(args)
-                    if repaired != args:
-                        event['prose_fallback'] = True
-                        args = repaired
                 plan = submit(t,x,locked,args,history)
                 event['result'] = 'accepted'
                 history.append(event)
@@ -164,6 +159,13 @@ def run_agent(e, cache, choose=None):
         history.append(event)
         if failures>=2:
             break
+    if locked is not None:
+        plan = dict(locked,**template(e,locked))
+        errors = check(e,x,plan)
+        if not errors:
+            history.append(dict(action=dict(tool='template',args={}),prose_fallback=True,
+                                result='accepted'))
+            return x,plan,dict(actions=history,calls=calls,fallback=False,prose_fallback=True)
     x = rules(e,[],[])
     plan = decide(e,x)
     plan.update(creative_recommendations_json=[],comparisons_json=[],evidence_refs_json=[],

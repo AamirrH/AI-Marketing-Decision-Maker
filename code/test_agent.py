@@ -126,9 +126,11 @@ class AgentTests(unittest.TestCase):
             actions = script(self.e,bad)
             _,plan,trace = run_agent(self.e,{},lambda ctx:next(actions))
             self.assertIn('error',trace['actions'][2])
-            self.assertEqual(trace['fallback'],bad==2)
+            self.assertFalse(trace['fallback'])
             if bad==2:
-                self.assertEqual(plan['allocations_json'],[])
+                self.assertTrue(trace['prose_fallback'])
+                self.assertNotIn('unknown',str(plan['evidence_refs_json']))
+                self.assertEqual(plan['allocations_json'],trace['actions'][1]['result']['allocations_json'])
 
     def test_candidate_check(self):
         actions = iter([dict(tool='get_evidence',args={}),

@@ -66,22 +66,14 @@ def rollout(e, locked):
     return ' '.join(lines), sorted(ids)
 
 
-def repair_prose(args):
-    """Replace unusable prose only. Leave IDs and structured decisions for validation."""
-    def invalid(text):
-        return (not isinstance(text,str) or not text.strip() or '[[' in text
-                or NUMBER.search(IDS.sub('',text)))
-
-    draft = dict(args)
-    if invalid(args.get('rationale')):
-        draft['rationale'] = ('Reassess when confirmed results, eligibility or available '
-                              'capacity change the ranking or the secondary limit check.')
-    refs = args.get('evidence_refs_json')
-    if isinstance(refs,list):
-        draft['evidence_refs_json'] = [
-            dict(ref,detail='Supporting record for the decision')
-            if isinstance(ref,dict) and invalid(ref.get('detail')) else ref for ref in refs]
-    return draft
+def template(e, locked):
+    """Only verified facts survive an unusable narrative."""
+    text, keys = rollout(e,locked)
+    if not keys:
+        keys = sorted({m['scope']['scope_id'] for m in locked['decision_metrics_json']})
+    return dict(rationale=text+' Reassess when confirmed performance, eligibility or capacity changes.',
+                evidence_refs_json=[dict(source_id=k,detail='Rollout evidence') for k in keys],
+                creative_recommendations_json=[],comparisons_json=[])
 
 
 def ground(e,x,args,locked=None):

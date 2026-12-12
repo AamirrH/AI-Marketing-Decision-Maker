@@ -13,7 +13,7 @@ from media import ask, require, CACHE
 from verify import check
 from clearance import replay_clearance
 from requirements_check import evaluate_plan
-from grounding import ground, repair_prose
+from grounding import ground, template
 from main import compact
 
 TRACES = HERE.parent/'traces'
@@ -79,9 +79,10 @@ def evaluate(gemini):
                     replay_clearance(trace,cache)
                     event = trace['actions'][-1]
                     args = event['action']['args']
-                    if event.get('prose_fallback'):
-                        args = repair_prose(args)
-                    narrative = ground(e,trace['extraction'],args,plan)
+                    if event['action']['tool']=='template':
+                        narrative = template(e,plan)
+                    else:
+                        narrative = ground(e,trace['extraction'],args,plan)
                     if any(plan[k]!=v for k,v in narrative.items()):
                         errors.append('grounding mismatch')
                 except (KeyError,TypeError,ValueError,IndexError):
@@ -109,7 +110,7 @@ def evaluate(gemini):
                     verdict, comment = result['verdict'], result['reason']
                 else:
                     comment = 'Judge validation failed.'
-            if trace.get('fallback') and verdict=='PASS':
+            if (trace.get('fallback') or trace.get('prose_fallback')) and verdict=='PASS':
                 verdict, comment = 'REVIEW', 'Fallback requires review. '+comment
             if errors:
                 verdict, comment = 'FAIL', ', '.join(errors)
