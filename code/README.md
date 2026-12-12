@@ -1,0 +1,73 @@
+# Campaign budget agent
+
+Use Python 3.11 or later with the standard library. Tested on Python 3.13.
+Extract this archive into code/ alongside the original dataset/ in the challenge checkout.
+Run from the checkout root.
+
+    python code/main.py
+
+This generates output.csv directly and replaces per-case JSON in code/traces.
+For validation and reports run
+
+    python code/samples.py
+    python -m unittest discover -s code
+    python code/evaluation/main.py
+
+The sample check compares placement amounts and available primary and secondary
+values against all 37 examples. It does not grade prose.
+
+## Optional Gemini run
+
+Only run with permission to send campaign data and media to Google and pay for
+usage. Export the variables listed in code/.env.example in the process environment.
+No dotenv file is loaded. Choose a Gemini model supporting JSON output, and a
+native video and audio model for GEMINI_VIDEO_MODEL (defaults to GEMINI_MODEL).
+Supply blended USD rates per million tokens. The estimate uses those rates
+for all models and modalities. Tiered pricing may differ.
+
+    python code/main.py --gemini
+    python code/evaluation/main.py --gemini
+
+The client sends original media as inline bytes, caches by SHA-256 in
+media_descriptions.json and reuses existing entries even across model changes.
+Use a fresh checkout for a cold run. Structured extraction, comparison review,
+prose and an independent judge use JSON responses. Schema failures get one
+retry, followed by deterministic fallback for unsuccessful text stages.
+Transport errors or repeated media failures stop the run. Model outputs may
+vary despite zero temperature. The bundled offline run uses no models.
+Live Gemini behavior and cost have not been verified.
+
+## Decision rules
+
+SQLite connections are read-only. The request sets the cutoff and eligibility.
+Use the latest visible cumulative report for the requested event and metric.
+Do not add corrected snapshots. Missing values and pending windows cannot pass.
+Use only limits reported and effective by the cutoff. No sample distinguishes
+future effectiveness, so a later clearance is never applied early.
+Zero remaining capacity blocks funding. The positive-capacity worked example
+uses the signed dollar ceiling directly, so positive unit counts are not dollars.
+
+Ordinary placements rank by outcomes per dollar, supported whole outcomes,
+or net contribution per dollar. Net contribution is qualifying count times
+unit contribution after incentives less media spend. Whole reservation requests
+use projected whole counts and require an indivisible booking. Scope caps
+are shared. Dated cross-ad limits and explicit minimum counts further restrict
+spend. Unused funds remain available. Suggested tests do not consume rollout funds.
+
+Completed comparison rows group by test and arm. Offline findings describe
+observed outcomes and flag assignment concerns. They do not establish causation.
+Gemini can review designs, propose edits and assess creative clearance.
+Peer data is context only. The evaluator checks source replay, CSV structure,
+decision replay, caps, citations and secondary arithmetic. It reports REVIEW
+when semantic review remains outstanding. Replay shares calculation code with
+the planner, so correlated errors are possible.
+
+## Limitations of the bundled run
+
+This is an offline baseline. No visual descriptions or model verdicts are
+included. The parser handles selected wording patterns. It cannot reliably
+interpret arbitrary exclusions, audit definitions, bounds, forecasts, comparisons
+or test calendars. It withholds recognized placements requiring media approval.
+Generic test proposals and templated explanations require review. The numeric
+prose filter in model mode checks number membership, not attribution. Review
+case traces before relying on results. Inspect all archives separately before upload.
