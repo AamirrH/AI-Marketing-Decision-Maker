@@ -50,3 +50,30 @@ class BedrockTests(unittest.TestCase):
             self.assertIsNone(self.send())
         sleep.assert_called_once()
         self.assertEqual(self.calls[0]['invalid'],'IncompleteResponse')
+
+    def test_sample_pipeline(self):
+        import tempfile
+        from pathlib import Path
+        from contextlib import closing
+        from evidence import Store,read
+        import live_samples
+        from benchmark import scripted
+        from context_view import package
+        store = Store()
+        with closing(store.db),tempfile.TemporaryDirectory(dir=live_samples.ROOT) as folder:
+            r = read('sample_marketing_requests')[13]
+            e = store.start(r)
+            e.fetch(scopes_only=True)
+            e.fetch(include_ineligible=True)
+            draft = scripted(dict(bookings=[],evidence=package(e,{})))
+            replies = [response(json.dumps(scripted({}))),response(json.dumps(draft))]
+            with patch.object(bedrock,'ROOT',Path(folder)),patch.dict('os.environ',
+                    self.settings,clear=True),patch.object(live_samples,'BASE',Path(folder)),patch.object(
+                    bedrock,'client',None),patch('bedrock.build_opener') as opener,patch('builtins.print'):
+                send = opener.return_value.open
+                send.side_effect = replies
+                self.assertEqual(live_samples.run(store,[r],True,True,True),0)
+                self.assertEqual(send.call_count,2)
+                summary = json.loads(next(Path(folder).glob('*/summary.json')).read_text())[0]
+                self.assertFalse(summary['prose_fallback'])
+                self.assertAlmostEqual(summary['estimated_case_usd'],0.00011)

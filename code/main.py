@@ -65,8 +65,13 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--gemini', action='store_true')
     mode.add_argument('--openrouter', action='store_true')
+    mode.add_argument('--bedrock', action='store_true')
+    parser.add_argument('--allow-paid', action='store_true',help='authorize Bedrock inference')
     args = parser.parse_args()
+    if args.bedrock:
+        import bedrock
+        bedrock.configure(args.allow_paid)
     if args.openrouter:
         import router
         router.configure()
-    run(args.gemini or args.openrouter)
+    run(args.gemini or args.openrouter or args.bedrock)

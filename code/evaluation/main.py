@@ -25,7 +25,7 @@ def load(path):
 
 def report(calls, count, cached):
     lines = ['# Run usage', '', f'{count} requests. Cached media files reused: {cached}.',
-             'OpenRouter costs use response usage. Direct Gemini estimates use configured token rates.',
+             'OpenRouter costs use response usage. Direct Gemini estimates use configured token rates. Bedrock Nova 2 Lite estimates use USD 0.30 input and 2.50 output per million tokens.',
              '', '|Provider / model / stage|Calls|Input|Output|Tokens|Estimated USD|',
              '|---|---:|---:|---:|---:|---:|']
     stats = defaultdict(list)
@@ -130,8 +130,13 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--gemini', action='store_true')
     mode.add_argument('--openrouter', action='store_true')
+    mode.add_argument('--bedrock', action='store_true')
+    parser.add_argument('--allow-paid', action='store_true',help='authorize Bedrock inference')
     args = parser.parse_args()
+    if args.bedrock:
+        import bedrock
+        bedrock.configure(args.allow_paid)
     if args.openrouter:
         import router
         router.configure()
-    raise SystemExit(bool(evaluate(args.gemini or args.openrouter)))
+    raise SystemExit(bool(evaluate(args.gemini or args.openrouter or args.bedrock)))
