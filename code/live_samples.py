@@ -19,6 +19,14 @@ def save(path, obj):
     path.write_text(json.dumps(obj, ensure_ascii=False, indent=2, allow_nan=False), encoding='utf8')
 
 
+def usage(trace):
+    calls = trace['calls']
+    tokens = {k:sum(c[k] for c in calls) for k in ('input','output')}
+    return dict(model_calls=len(calls),input_tokens=tokens['input'],output_tokens=tokens['output'],
+                total_tokens=sum(tokens.values()),planning_token_budget=trace['planning_token_budget'],
+                skipped_rounds=[v['stage'] for v in trace['rounds'] if v.get('skipped')])
+
+
 def run(store, requests, live, allow_paid=False):
     catalog = {}
     for r in requests:
@@ -64,7 +72,7 @@ def run(store, requests, live, allow_paid=False):
                 mismatches.append(key)
         row = dict(case_id=cid,allocation_match=matches,metric_differences=mismatches,
                    omitted_metrics=missing,fallback=trace['fallback'],verification_errors=errors,
-                   prose_fallback=trace.get('prose_fallback',False),model_calls=len(trace['calls']))
+                   prose_fallback=trace.get('prose_fallback',False),**usage(trace))
         summary.append(row)
         save(folder/'summary.json',summary)
         print(row,flush=True)

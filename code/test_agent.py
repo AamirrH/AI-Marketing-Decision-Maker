@@ -147,6 +147,10 @@ class AgentTests(unittest.TestCase):
             _,_,trace = run_agent(self.e,{},lambda ctx:self.fail('budget exceeded'))
             self.assertTrue(trace['fallback'])
             self.assertIn('skipped',trace['rounds'][0])
+            from live_samples import usage
+            self.assertEqual(usage(trace)['skipped_rounds'],['decision'])
+            self.assertEqual(usage(trace)['total_tokens'],0)
+            self.assertEqual(usage(dict(trace,calls=[dict(input=40,output=2)]))['total_tokens'],42)
         with patch('agent.ask',side_effect=[dict(actions=[dict(tool='allocate',args={})]),
                                             SystemExit('provider error')]):
             _,plan,trace = run_agent(self.e,{})
