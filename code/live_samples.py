@@ -1,0 +1,89 @@
+"""Isolated sample-only OpenRouter run. Default to a network-free preview."""
+import argparse
+from datetime import datetime
+import json
+from pathlib import Path
+from contextlib import closing
+
+import router
+from agent import run_agent
+from evidence import ROOT, Store, read
+from media import describe
+from samples import signature
+from verify import check
+
+BASE = ROOT/'tmp'/'live-samples'
+
+
+def save(path, obj):
+    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2, allow_nan=False), encoding='utf8')
+
+
+def run(store, requests, live, allow_paid=False):
+    catalog = {}
+    for r in requests:
+        e = store.start(r)
+        rows = e.fetch(include_ineligible=True)+e.fetch(peer=True)
+        catalog[r['case_id']] = rows
+    names = {p for rows in catalog.values() for d in rows
+             for p in (d['media_path'] or '').splitlines() if p}
+    print(f'{len(requests)} sample(s), {len(names)} unique media files before caching.')
+    if not live:
+        print('Preview only. Use --openrouter to call the models.')
+        return 0
+    router.configure()
+    if not allow_paid and any(not router.config[k].endswith(':free') for k in ('LLM_MODEL','VLM_MODEL')):
+        raise SystemExit('Select :free models or explicitly opt in with --allow-paid.')
+    folder = BASE/datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+    folder.mkdir(parents=True)
+    print('Results:',folder,flush=True)
+    summary, media_calls = [], []
+    expected = {r['case_id']:r for r in read('sample_output')}
+    for r in requests:
+        cid = r['case_id']
+        print('Running',cid,flush=True)
+        try:
+            cache = describe(store,media_calls,rows=catalog[cid],
+                             destination=BASE/'media_descriptions.json')
+        finally:
+            save(folder/'media_calls.json',media_calls)
+        e = store.start(r)
+        x, plan, trace = run_agent(e,cache)
+        errors = check(e,x,plan)
+        save(folder/(cid+'.json'),dict(evidence=e,extraction=x,calculations=plan,**trace))
+        wanted = expected[cid]
+        matches = signature(plan['allocations_json'])==signature(json.loads(wanted['allocations_json']))
+        matches &= plan['unallocated_budget_usd']==float(wanted['unallocated_budget_usd'])
+        actual = {(m['scope']['scope_id'],m['ad_variant_id']):m for m in plan['decision_metrics_json']}
+        mismatches, missing = [], []
+        for m in json.loads(wanted['decision_metrics_json']):
+            key = (m['scope']['scope_id'],m['ad_variant_id'])
+            if key not in actual:
+                missing.append(key)
+            elif any(m[k]['value']!=actual[key][k]['value'] for k in ('primary','secondary')):
+                mismatches.append(key)
+        row = dict(case_id=cid,allocation_match=matches,metric_differences=mismatches,
+                   omitted_metrics=missing,fallback=trace['fallback'],verification_errors=errors,
+                   model_calls=len(trace['calls']))
+        summary.append(row)
+        save(folder/'summary.json',summary)
+        print(row,flush=True)
+    return int(any(not a['allocation_match'] or a['fallback'] or a['verification_errors']
+                   or a['metric_differences'] or a['omitted_metrics'] for a in summary))
+
+
+if __name__=='__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--case', help='one sample case ID (defaults to the first sample)')
+    group.add_argument('--all', action='store_true',help='all worked examples')
+    parser.add_argument('--openrouter',action='store_true',help='enable live requests')
+    parser.add_argument('--allow-paid',action='store_true',help='allow models without :free suffix')
+    args = parser.parse_args()
+    rows = read('sample_marketing_requests')
+    selected = rows if args.all else [r for r in rows if r['case_id']==(args.case or rows[0]['case_id'])]
+    if not selected:
+        parser.error('Unknown sample ID')
+    store = Store()
+    with closing(store.db):
+        raise SystemExit(run(store,selected,args.openrouter,args.allow_paid))

@@ -55,10 +55,13 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
-def describe(store, calls):
-    cache = json.loads(CACHE.read_text(encoding='utf8')) if CACHE.exists() else {}
+def describe(store, calls, *, rows=None, destination=None):
+    destination = destination or CACHE
+    cache = json.loads(destination.read_text(encoding='utf8')) if destination.exists() else {}
     by_hash = {v['sha256']:v for v in cache.values()}
-    names = {path for row in store.query('select media_path from ads') for path in
+    if rows is None:
+        rows = store.query('select media_path from ads')
+    names = {path for row in rows for path in
              (row['media_path'] or '').splitlines() if path}
     for name in sorted(names):
         path = (DATA/name).resolve()
@@ -81,7 +84,7 @@ def describe(store, calls):
             require(obj is not None, 'media validation exhausted')
             by_hash[digest] = dict(sha256=digest, description=obj, model=calls[-1]['model'])
         cache[name] = by_hash[digest]
-        temp = CACHE.with_suffix('.json.tmp')
+        temp = destination.with_suffix('.json.tmp')
         temp.write_text(json.dumps(cache,ensure_ascii=False),encoding='utf8')
-        temp.replace(CACHE)
+        temp.replace(destination)
     return cache
