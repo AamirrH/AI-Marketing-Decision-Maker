@@ -14,7 +14,14 @@ if __name__ == '__main__':
     failures = 0
     for i, r in enumerate(read('sample_marketing_requests')):
         e = store.collect(r)
-        actual = signature(decide(e, extract(e))['allocations_json'])
+        plan = decide(e, extract(e))
+        actual = signature(plan['allocations_json'])
+        metrics = {(m['scope']['scope_id'],m['ad_variant_id']):m for m in plan['decision_metrics_json']}
+        for m in json.loads(expected[r['case_id']]['decision_metrics_json']):
+            key = m['scope']['scope_id'],m['ad_variant_id']
+            if key not in metrics or any(metrics[key][k]['value'] != m[k]['value']
+                                         for k in ('primary','secondary')):
+                raise ValueError('metric mismatch', i, key)
         wanted = signature(json.loads(expected[r['case_id']]['allocations_json']))
         if actual != wanted:
             failures += 1
