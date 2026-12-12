@@ -1,6 +1,6 @@
 """Case-local tool boundary. No model-supplied SQL, paths or cutoff."""
 import ast
-from clearance import resolve, required, apply
+from clearance import resolve, apply
 import math
 import operator
 from evidence import DATA
@@ -120,11 +120,15 @@ class Tools:
 
     def review_creative(self, delivery_ids):
         rows = self.evidence(delivery_ids=delivery_ids)
-        require(rows and all(required(d,self.r) for d in rows),'select gated deliveries')
+        require(rows and all(d['scope']['eligible'] for d in rows),'select eligible deliveries')
         for d in rows:
             key = d['delivery_id']
-            if key not in self.reviews:
-                self.reviews[key] = resolve(d,self.r,self.cache,self.calls)
+            if key not in self.reviews or 'source' not in self.reviews[key]:
+                try:
+                    self.reviews[key] = resolve(d,self.r,self.cache,self.calls)
+                except ValueError as err:
+                    self.reviews[key] = dict(approved=False,reason=str(err),evidence=[])
+                    raise
         return {key:self.reviews[key] for key in delivery_ids}
 
     def compare(self, scope_ids=None, constraints=None):

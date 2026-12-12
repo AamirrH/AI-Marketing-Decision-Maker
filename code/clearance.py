@@ -15,9 +15,7 @@ def required(d,r):
         r'trafficking handoff|video clearance|placement sign-off|artwork|pickup card|served cup|one image|'
         r'swipe inventory|silent graphic|talent window|consideration page|direct-booking|cleared render|'
         r'caption-only|participating shops can|provider-monitoring|must (?:show|display|include)|'
-        r'requires? (?:a |the )?(?:visible|readable|image|video)',reason,re.I)
-        or re.search(r'what can go live|inspect the served|inventory-approved|which .{0,30}can go live',
-                     r['question'],re.I))
+        r'requires? (?:a |the )?(?:visible|readable|image|video)',reason,re.I))
 
 
 def material(d,r):
@@ -96,5 +94,7 @@ def validate_evidence(source,descriptions,items):
 
 
 def apply(x, reviews):
-    x['reviews'] = {k:v for k,v in reviews.items() if k in x['manual']}
+    # A requested approval is binding even when the limit text alone did not flag it.
+    x['manual'] = sorted(set(x['manual']).union(reviews))
+    x['reviews'] = dict(reviews)
     x['cleared'] = [k for k,v in x['reviews'].items() if v['approved']]

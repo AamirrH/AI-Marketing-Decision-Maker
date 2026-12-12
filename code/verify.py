@@ -34,7 +34,7 @@ def check(e, x, plan):
         m = next(m for m in plan['decision_metrics_json'] if m['scope']==a['scope']
                  and m['ad_variant_id']==aid)
         for row in e['deliveries']:
-            if (row['scope_id'],row['ad_id'])!=(sid,aid) or not required(row,r):
+            if (row['scope_id'],row['ad_id'])!=(sid,aid) or not (required(row,r) or row['delivery_id'] in x['manual']):
                 continue
             review = x.get('reviews',{}).get(row['delivery_id'],{})
             if (review.get('approved') is not True or not review.get('evidence')

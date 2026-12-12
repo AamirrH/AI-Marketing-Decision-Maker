@@ -105,6 +105,24 @@ class Safeguards(unittest.TestCase):
             with self.assertRaises(ValueError):
                 replay_clearance(trace,t.cache)
 
+    def test_question_wording_cannot_veto_inventory(self):
+        from tools import Tools
+        from planning import allocate
+        from unittest.mock import patch
+        r = read('sample_marketing_requests')[1]
+        e = self.store.start(dict(r,question='What can go live? '+r['question']))
+        t = Tools(e,{},[])
+        x,p = allocate(t)
+        self.assertTrue(p['allocations_json'])
+        a = p['allocations_json'][0]
+        key = next(d['delivery_id'] for d in t.rows if d['ad_id']==a['ad_variant_id']
+                   and d['scope_id']==a['scope']['scope_id'])
+        with patch('tools.resolve',return_value=dict(approved=False,reason='wrong address')):
+            t.review_creative([key])
+        settings,after = allocate(t)
+        self.assertIn(key,settings['manual'])
+        self.assertNotIn(a,after['allocations_json'])
+
     def test_post_decision_review(self):
         from requirements_check import evaluate_plan
         from unittest.mock import patch

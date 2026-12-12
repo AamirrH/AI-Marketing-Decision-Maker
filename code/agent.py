@@ -22,7 +22,7 @@ Available: get_scopes(), get_evidence(scope_ids?,delivery_ids?,include_ineligibl
 get_ads(ad_ids), get_media(ad_ids), inspect_media(ad_id,question), get_peer_evidence(),
 get_ab_tests(), analyze_ab_test(comparison_id), compare_candidates(scope_ids?),
 compute_metrics(delivery_ids), calculate(expression), review_creative(delivery_ids)
-for gated assets before booking, calculate_test_feasibility() after allocation,
+for gated assets and any approval condition in the request before booking, calculate_test_feasibility() after allocation,
 check_plan(allocations), allocate(constraints?,ranked_options?).
 Omit rankings unless needed. An ordered list of {scope_id,ad_id} restricts funding
 exclusively. [] holds all. Never repeat built-in limits. Additional constraints
