@@ -16,6 +16,32 @@ For validation and reports run
 The sample check compares placement amounts and available primary and secondary
 values against all 37 examples. It does not grade prose.
 
+## Planning agent
+
+Both model flags run agent.py. The offline command retains the deterministic
+baseline for regression checks. Each model conversation begins with one
+request and brief. The runner preloads a case-local evidence snapshot. Only
+requested tool results enter the conversation. A JSON action selects one
+operation per turn. The budget of 12 actions includes submission. Provider
+retries and secondary media calls can increase the actual HTTP count.
+
+Tools bind the cutoff, scope and ad catalog. Read all client evidence before
+allocation so rejected options remain visible. Use the calculator for unusual
+arithmetic. The allocator accepts optional ranked placements and quoted
+minimums, exclusions, unit values, indivisible bookings and one shared cap.
+The quote check verifies presence, not interpretation. Explain other rules
+in the rationale and reflect their effect in the ranking. Semantic review
+remains necessary for omitted rules and incorrect interpretations.
+
+check_plan compares proposed splits to deterministic replay. submit_plan
+only accepts narrative fields and citations. Python supplies the monetary
+and metric fields. One rejected submission can be corrected within the
+remaining budget. Exhaustion produces a flagged full hold. Traces retain
+actions, observations, errors and provider usage. The extraction trace key
+contains internal allocator settings for evaluator compatibility.
+Run python -m unittest discover -s code to exercise scripted actions across
+the worked set. No model quality claim follows from scripted tests.
+
 ## Optional OpenRouter run
 
 Create .env beside the repository README, one KEY=value per line. Use
@@ -65,7 +91,7 @@ for all models and modalities. Tiered pricing may differ.
 
 The client sends original media as inline bytes, caches by SHA-256 in
 media_descriptions.json and reuses existing entries even across model changes.
-Use a fresh checkout for a cold run. Structured extraction, comparison review,
+Use a fresh checkout for a cold run. Planning actions, comparison review,
 prose and an independent judge use JSON responses. Schema failures get one
 retry, followed by deterministic fallback for unsuccessful text stages.
 Transport errors or repeated media failures stop the run. Model outputs may
