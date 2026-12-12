@@ -97,6 +97,9 @@ class RouterTests(unittest.TestCase):
         for stage in ('decision','explain','evaluate'):
             send.return_value = io.BytesIO(json.dumps(dict(usage=dict(prompt_tokens=1,
                 completion_tokens=2,cost=0),choices=[dict(message=dict(content='{}'))])).encode())
-            ask(calls,stage,'test',dict(output_token_limit=500),lambda x:None)
+            with patch('time.sleep'):
+                ask(calls,stage,'test',dict(output_token_limit=500),lambda x:None)
+            body = json.loads(send.call_args.args[0].data)
+            self.assertEqual(body.get('reasoning'),{'effort':'low'} if stage=='explain' else None)
         self.assertEqual([c['model'] for c in calls],['planner:free','writer','planner:free'])
         self.assertIsNone(calls[1]['reasoning_tokens'])
