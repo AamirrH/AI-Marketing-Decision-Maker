@@ -91,3 +91,27 @@ class QuotaTests(unittest.TestCase):
             for path in root.rglob('*.json'):
                 self.assertNotIn('fake-key',path.read_text(encoding='utf8'))
                 self.assertNotIn('hidden',path.read_text(encoding='utf8'))
+
+    def test_config_routing(self):
+        import gemini
+        root = self.path.parent
+        values = dict(GEMINI_API_KEY='test',GEMINI_MODEL=gemini.DEFAULT,
+                      GEMINI_ESCALATION_MODEL='gemini-3.8-flash',GEMINI_EVALUATOR_MODEL='gemini-3.8-flash',
+                      GEMINI_THINKING_LEVEL='minimal')
+        with patch.object(gemini,'BASE',root):
+            g = gemini.Gemini(values,False,'samples')
+            self.assertEqual(g.route('evaluate',{},None),'gemini-3.8-flash')
+            self.assertEqual(g.route('decision',dict(decision_rounds_remaining=1),None),'gemini-3.8-flash')
+            self.assertEqual(g.route('decision',dict(decision_rounds_remaining=3),None),gemini.DEFAULT)
+            self.assertEqual(g.limits[gemini.DEFAULT],(12,200000,450))
+            self.assertEqual(g.limits['gemini-3.8-flash'],(4,200000,18))
+            for bad in (dict(GEMINI_OUTPUT_USD_PER_MILLION='1'),dict(GEMINI_RPD='0'),
+                        dict(GEMINI_VIDEO_MODEL='gemini-unknown')):
+                with self.assertRaises(SystemExit):
+                    gemini.Gemini(dict(values,**bad),False,'samples')
+
+    def test_local_daily_exhaustion(self):
+        self.q.finish(self.q.reserve('example','media',10,(12,100,1)),200)
+        with patch('gemini_quota.urlopen') as send,self.assertRaises(Paused):
+            Ledger(self.path).send(None,'example','media',10,(12,100,1))
+        send.assert_not_called()

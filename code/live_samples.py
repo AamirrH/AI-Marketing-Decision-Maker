@@ -107,7 +107,7 @@ if __name__=='__main__':
     providers.add_argument('--gemini',action='store_true',help='use Google AI Studio')
     providers.add_argument('--bedrock',action='store_true',help='use Amazon Bedrock')
     providers.add_argument('--openrouter',action='store_true',help='enable live requests')
-    parser.add_argument('--allow-paid',action='store_true',help='allow models without :free suffix')
+    parser.add_argument('--allow-paid',action='store_true',help='opt into potentially paid inference')
     args = parser.parse_args()
     rows = read('sample_marketing_requests')
     selected = rows if args.all else [r for r in rows if r['case_id']==(args.case or rows[0]['case_id'])]

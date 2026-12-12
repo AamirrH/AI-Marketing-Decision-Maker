@@ -104,6 +104,12 @@ class Ledger:
                 wait = max([2**retry+random.random()]+[float(v) for v in delays
                            if v.replace('.','',1).isdigit()])
                 transient = err.code in (429,500,502,503,504)
+                if daily and err.code==429:
+                    now = time.time()
+                    end = (int(now)//3600+1)*3600
+                    while pacific_day(end)==pacific_day(now):
+                        end += 3600
+                    wait = max(wait,end-now)
                 self.finish(key,err.code,wait=wait if transient else 0)
                 if not transient or retry==3 or daily or wait>300:
                     why = 'daily quota' if daily else 'check quota, credentials and model access'
