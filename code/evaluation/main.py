@@ -22,7 +22,7 @@ def load(path):
 
 def report(calls, count, cached):
     lines = ['# Run usage', '', f'{count} requests. Cached media files reused: {cached}.',
-             'Rates are USD per million tokens from the run environment. Output includes thinking tokens when billed in total usage.',
+             'OpenRouter costs use response usage. Direct Gemini estimates use configured token rates.',
              '', '|Provider / model / stage|Calls|Input|Output|Tokens|Estimated USD|',
              '|---|---:|---:|---:|---:|---:|']
     stats = defaultdict(list)
@@ -113,5 +113,11 @@ def evaluate(gemini):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--gemini',action='store_true')
-    raise SystemExit(bool(evaluate(parser.parse_args().gemini)))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--gemini', action='store_true')
+    mode.add_argument('--openrouter', action='store_true')
+    args = parser.parse_args()
+    if args.openrouter:
+        import router
+        router.configure()
+    raise SystemExit(bool(evaluate(args.gemini or args.openrouter)))

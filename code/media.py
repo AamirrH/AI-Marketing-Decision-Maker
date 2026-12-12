@@ -1,4 +1,5 @@
 """Explicit opt-in Gemini REST client with JSON validation and media caching."""
+import router
 import base64
 import hashlib
 import json
@@ -13,6 +14,8 @@ CACHE = Path(__file__).with_name('media_descriptions.json')
 
 
 def ask(calls, stage, prompt, data, validate, media=None):
+    if router.config:
+        return router.ask(calls, stage, prompt, data, validate, media)
     model = (os.getenv('GEMINI_VIDEO_MODEL') if media else None) or os.environ['GEMINI_MODEL']
     if not re.fullmatch(r'[A-Za-z0-9._-]+', model):
         raise ValueError('model name')

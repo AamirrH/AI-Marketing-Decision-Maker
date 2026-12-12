@@ -58,5 +58,11 @@ def run(gemini=False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--gemini', action='store_true')
-    run(parser.parse_args().gemini)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--gemini', action='store_true')
+    mode.add_argument('--openrouter', action='store_true')
+    args = parser.parse_args()
+    if args.openrouter:
+        import router
+        router.configure()
+    run(args.gemini or args.openrouter)
