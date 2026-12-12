@@ -2,6 +2,7 @@ import re
 from collections import Counter
 from extract import active
 from allocate import decide
+from experiments import experiments
 
 
 def sources(e):
@@ -42,6 +43,8 @@ def check(e, x, plan):
         if row['source_id'] not in ids:
             errors.append('unknown citation')
     for row in plan['comparisons_json']:
-        if row['status']=='analyzed' and row['comparison_id'] not in ids:
-            errors.append('unknown comparison')
+        if row['status']=='analyzed':
+            arms = experiments(e['deliveries']).get(row['comparison_id'],{})
+            if len(arms)<2 or sorted(row['arms'])!=sorted(arms):
+                errors.append('unknown comparison or missing arms')
     return errors

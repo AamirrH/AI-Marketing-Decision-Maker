@@ -3,6 +3,7 @@ import re
 from copy import deepcopy
 from extract import unit
 from metrics import measure
+from experiments import analyze, experiments, summary
 
 TOKEN = re.compile(r'\[\[(delivery_\d+)\]\]')
 NUMBER = re.compile(r'(?<![\w])\d')
@@ -59,7 +60,18 @@ def ground(e,x,args):
     out['rationale'] = render(out['rationale'])
     for a in out['comparisons_json']:
         if a['status']=='analyzed':
-            a['finding'] = render(a['finding'],comparison=a['comparison_id'])
+            cid = a['comparison_id']
+            arms = experiments(e['deliveries']).get(cid)
+            if not arms or len(arms)<2 or sorted(a['arms'])!=sorted(arms):
+                raise ValueError('include each visible experimental arm exactly once')
+            test = analyze(e['request'],cid,arms,x)
+            a['finding'] = summary(test)+' '+render(a['finding'],comparison=cid)
+            for arm in test['arms']:
+                for part in arm['deliveries']:
+                    for key in [cid,part['delivery_id'],*part['metrics']['source_ids']]:
+                        if key not in cited:
+                            refs.append(dict(source_id=key,detail='Evidence for '+cid))
+                            cited.add(key)
     for a in out['creative_recommendations_json']:
         a['reason'] = render(a['reason'])
     return out

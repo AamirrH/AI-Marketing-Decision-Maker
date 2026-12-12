@@ -33,7 +33,8 @@ def run(gemini=False):
         if gemini:
             x, plan, details = run_agent(e, cache)
         else:
-            x = extract(e)
+            x = dict(extract(e),eligible_only=True)
+            e.fetch(include_ineligible=True,experiments=True)
             plan = decide(e, x)
             explain(e, x, plan)
             details = dict(calls=[],fallback=True)

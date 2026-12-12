@@ -32,8 +32,7 @@ uses the last allocation automatically. Last three fields are arrays of objects.
 Cite records with source_id and detail. Creative entries need ad_variant_id,element,
 proposed_change,reference,reason,source_id. Cite exact visual, timestamp or copy.
 For comparisons provide status analyzed or proposed, comparison_id (null for proposed),
-arms,varied,held_fixed string lists and finding or decision_rule. Report both metrics
-and counts per arm, avoid causal claims for compromised tests. Price both arms plus fees
+arms,varied,held_fixed string lists and finding or decision_rule. Python adds each arm’s counts and metrics. Provide qualitative interpretation, avoid causal claims for compromised tests. Price both arms plus fees
 and check remaining budget and timing when requested. Explain what changes your plan.
 Use qualitative prose in rationale, evidence details, analyzed findings and creative reasons.
 For measured figures insert a standalone sentence [[delivery_123]]. using the actual ID.
@@ -58,6 +57,8 @@ def submit(t, x, locked, args, history):
         require(all(a[k] for k in ('element','proposed_change','reference','reason','source_id'))
                 and (a['ad_variant_id'] is None or t.ads([a['ad_variant_id']])), 'creative fields')
     for a in args['comparisons_json']:
+        if a['status']=='analyzed':
+            t.tests(a['comparison_id'])
         for k in ('arms','varied','held_fixed'):
             require(isinstance(a[k],list) and all(isinstance(v,str) for v in a[k]),k)
         require((a['status']=='analyzed' and a['finding'] and a['comparison_id'] in

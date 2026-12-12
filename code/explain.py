@@ -1,37 +1,17 @@
 import re
 from datetime import datetime, timedelta
 from math import ceil
-from collections import defaultdict
+from experiments import analyze, experiments, summary
 from extract import active, number
-from metrics import measure
 
 
 def comparisons(e, x, plan):
-    tests = defaultdict(lambda: defaultdict(list))
-    for d in e['deliveries']:
-        for t in d['ab_tests']:
-            tests[t['comparison_id']][t['arm_id']].append((d,t))
     out = []
-    for cid, arms in tests.items():
-        findings, changed, fixed = [], set(), set()
-        for arm, pairs in arms.items():
-            ds = [d for d,t in pairs]
-            for d,t in pairs:
-                changed.add(t['changed_element'])
-                fixed.add(t['held_fixed'])
-            assignment = ' '.join(t['assignment_method'] for _,t in pairs)
-            if re.search('overlap|replac|replenish|cannot|still open|could not|refill|unresolved',assignment,re.I):
-                findings.append('Do not infer causality. Check assignment and cohort integrity. '+assignment)
-            m = measure(e['request'], ds)
-            s = m['secondary']
-            findings.append(f"{arm} ({', '.join(d['delivery_id'] for d in ds)}) spent "
-                            f"${m['spend_usd']} for {m['qualifying_outcomes']} outcomes. "
-                            f"{m['primary']['name']} {m['primary']['value']} ({m['primary']['status']}). "
-                            f"{s['name']} {s['numerator']}/{s['denominator']} "
-                            f"({s['value']}%, pass={s['meets_limit']}).")
-        out.append(dict(status='analyzed', comparison_id=cid, arms=list(arms),
-                        varied=sorted(changed), held_fixed=sorted(fixed),
-                        finding=' '.join(findings)+' Descriptive only. Assignment validity requires review.'))
+    for cid, arms in experiments(e['deliveries']).items():
+        test = analyze(e['request'],cid,arms,x)
+        out.append(dict(status='analyzed', comparison_id=cid, arms=sorted(arms),
+                        varied=test['changed_element'], held_fixed=test['held_fixed'],
+                        finding=summary(test)))
     q = e['request']['question']
     if x['test']:
         test = dict(status='proposed', comparison_id=None,
