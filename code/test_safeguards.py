@@ -96,3 +96,38 @@ class Safeguards(unittest.TestCase):
             item['end_ms'] = end
             t.review_creative([key])
             self.assertEqual(allocate(t)[0]['cleared'],[key])
+
+    def test_missing_deliverables(self):
+        from requirements_check import omissions
+        e = self.store.collect(read('sample_marketing_requests')[0])
+        empty = dict(comparisons_json=[],creative_recommendations_json=[],unallocated_budget_usd=0)
+        errors = omissions(e,empty)
+        self.assertTrue(any('completed' in v for v in errors))
+        self.assertTrue(any('proposed' in v for v in errors))
+        self.assertTrue(any('creative' in v for v in errors))
+
+    def test_independent_coverage(self):
+        from requirements_check import clauses,validate_review
+        from unittest.mock import patch
+        from agent import run_agent
+        e = self.store.start(read('sample_marketing_requests')[1])
+        with self.assertRaises(ValueError):
+            validate_review(e,{},dict(checks=[]))
+        def choose(ctx):
+            if not ctx['history']:
+                return dict(tool='allocate',args={})
+            return dict(tool='submit_plan',args=dict(rationale='Book these placements.',
+                comparisons_json=[],creative_recommendations_json=[],
+                evidence_refs_json=[dict(source_id=e['scopes'][0]['scope_id'],detail='scope')]))
+        def audit(calls,stage,prompt,data,validate):
+            answer = dict(checks=[dict(index=i,complete=i!=0,fields=['rationale'],
+                reason='Explain the disputed Chicago audience' if not i else 'covered')
+                for i,_ in enumerate(clauses(e['request']['question']))])
+            validate(answer)
+            return answer
+        with patch('requirements_check.ask',side_effect=audit):
+            _,plan,trace = run_agent(e,{},choose)
+        self.assertTrue(trace['fallback'])
+        self.assertIn('disputed Chicago',trace['actions'][1]['error'])
+        self.assertEqual(len(trace['actions']),3)
+        self.assertFalse(plan['allocations_json'])

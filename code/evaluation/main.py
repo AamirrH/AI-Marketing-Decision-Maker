@@ -11,6 +11,7 @@ sys.path.insert(0, str(HERE.parent))
 from evidence import ROOT, DATA, read, Store
 from media import ask, require, CACHE
 from verify import check
+from requirements_check import omissions, validate_review
 from grounding import ground
 from main import compact
 
@@ -74,6 +75,11 @@ def evaluate(gemini):
                 errors.append('source mismatch')
             if 'queries' in e and 'actions' in trace and not trace['fallback']:
                 try:
+                    errors.extend(omissions(e,plan))
+                    review = trace['actions'][-1]['coverage']
+                    validate_review(e,plan,review)
+                    if not all(v['complete'] for v in review['checks']):
+                        errors.append('incomplete request')
                     narrative = ground(e,trace['extraction'],trace['actions'][-1]['action']['args'],plan)
                     if any(plan[k]!=v for k,v in narrative.items()):
                         errors.append('grounding mismatch')

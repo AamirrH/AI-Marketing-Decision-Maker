@@ -49,6 +49,7 @@ class ExperimentTests(unittest.TestCase):
 
     def test_submit_requires_both_arms(self):
         from agent import run_agent
+        from unittest.mock import patch
         e = self.store.start(read('sample_marketing_requests')[0])
         def choose(ctx):
             history = ctx['history']
@@ -67,7 +68,9 @@ class ExperimentTests(unittest.TestCase):
                     comparison_id=cid,arms=arms[:1] if len(history)==3 else arms,
                     varied=test['changed_element'],held_fixed=test['held_fixed'],
                     finding='The cheaper variant missed the ceiling.')]))
-        _,plan,trace = run_agent(e,{},choose)
+        e['request'] = dict(e['request'],question='Analyze the completed comparison.')
+        with patch('agent.review',return_value={'checks':[{'complete':True}]}):
+            _,plan,trace = run_agent(e,{},choose)
         self.assertFalse(trace['fallback'])
         self.assertIn('each visible experimental arm',trace['actions'][3]['error'])
         finding = plan['comparisons_json'][0]['finding']

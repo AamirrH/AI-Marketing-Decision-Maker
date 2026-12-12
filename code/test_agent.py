@@ -1,22 +1,49 @@
 import json
 import unittest
 from agent import run_agent
+from unittest.mock import patch
+from explain import comparisons
+from extract import extract
+from requirements_check import omissions
 from tools import Tools, calculate
 from samples import Store, read, signature
 
 
 def script(e, bad=0):
     sid = next(s['scope_id'] for s in Tools(e,{},[]).scopes() if s['eligible'])
+    t = Tools(e,{},[])
+    t.evidence()
+    t.tests()
+    proposals = comparisons(e,extract(e),dict(unallocated_budget_usd=0))
+    for a in proposals:
+        if a['status']=='analyzed':
+            a['finding'] = 'Check assignment integrity.'
+    # Keep only design fields. The runner computes final costs after allocation.
+    design = {k:v for k,v in dict(status='proposed',comparison_id=None,
+              arms=['current','edit'],varied=['opening'],held_fixed=['audience'],
+              decision_rule='Improve '+t.r['objective']+' within '+t.r['secondary_metric']+' limit.').items()}
+    proposals = [a for a in proposals if a['status']=='analyzed']
+    draft = dict(comparisons_json=proposals,creative_recommendations_json=[],unallocated_budget_usd=0)
+    needs = omissions(e,draft)
+    if any('proposed' in why for why in needs):
+        proposals.append(design)
+    creatives = []
+    if any('creative' in why for why in needs):
+        creatives.append(dict(ad_variant_id=None,element='opening',reference='copy',
+            proposed_change='Lead with the offer',reason='Match audience',source_id=sid))
     def submit(source):
         return dict(tool='submit_plan', args=dict(rationale='Review settled results.',
             evidence_refs_json=[dict(source_id=source,detail='scope eligibility')],
-            creative_recommendations_json=[],comparisons_json=[]))
+            creative_recommendations_json=creatives,comparisons_json=proposals))
     return iter([dict(tool='get_evidence',args={}), dict(tool='allocate',args={})]
                 + [submit('unknown') for _ in range(bad)] + [submit(sid)])
 
 
 class AgentTests(unittest.TestCase):
     def setUp(self):
+        mock = patch('agent.review',return_value={'checks':[{'complete':True}]})
+        mock.start()
+        self.addCleanup(mock.stop)
         self.store = Store()
         self.addCleanup(self.store.db.close)
         self.requests = read('sample_marketing_requests')
