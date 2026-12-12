@@ -22,7 +22,22 @@ Create .env beside the repository README, one KEY=value per line. Use
 OPENROUTER_API_KEY, VLM_MODEL, LLM_MODEL and optionally EVALUATOR_MODEL
 (defaults to LLM_MODEL) and MAX_RETRIES (default 5, maximum 10).
 Process environment values override file entries. Requests are serial.
-MAX_CONCURRENT_REQUESTS does not enable parallelism. Only --openrouter
+MAX_CONCURRENT_REQUESTS does not enable parallelism.
+
+Optional pacing settings in the root .env have these defaults.
+
+    BATCH_SIZE=5
+    BATCH_PAUSE_SECONDS=10
+    REQUESTS_PER_MINUTE=15
+
+Each accepts an integer from 1 to 3600. A batch counts HTTP attempts,
+including retries, across all stages in one process. Each request keeps its
+own payload and trace. Starts are spaced evenly under a rolling minute cap.
+After a batch finishes the client waits before starting another. A longer
+Retry-After or backoff takes precedence. Run one process per key at a time.
+This does not enforce provider token limits or daily quotas.
+
+ Only --openrouter
 loads these settings. Keep .env out of archives and Git.
 
     python code/main.py --openrouter
