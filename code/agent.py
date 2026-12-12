@@ -32,7 +32,10 @@ uses the last allocation automatically. Last three fields are arrays of objects.
 Cite records with source_id and detail. Creative entries need ad_variant_id,element,
 proposed_change,reference,reason,source_id. Cite exact visual, timestamp or copy.
 For comparisons provide status analyzed or proposed, comparison_id (null for proposed),
-arms,varied,held_fixed string lists and finding or decision_rule. Python adds each arm’s counts and metrics. Provide qualitative interpretation, avoid causal claims for compromised tests. Price both arms plus fees
+arms,varied,held_fixed string lists and finding or decision_rule. Python adds each arm’s counts and metrics. Provide qualitative interpretation, avoid causal claims for compromised tests. For proposals give two distinct arms and nonempty varied and held_fixed.
+Include the literal objective and secondary_metric identifiers in decision_rule,
+specifying improvement and the protected limit. Omit pricing and timing fields.
+Python computes costs and timing. Use calculate_test_feasibility() after allocate to see both arms plus fees
 and check remaining budget and timing when requested. Explain what changes your plan.
 Use qualitative prose in rationale, evidence details, analyzed findings and creative reasons.
 For measured figures insert a standalone sentence [[delivery_123]]. using the actual ID.
@@ -67,7 +70,7 @@ def submit(t, x, locked, args, history):
                 'invalid comparison')
     require(numbers(args)<=numbers([t.r,locked]+[a.get('result') for a in history]),
             'unsupported numbers: calculate first')
-    plan = {**locked, **ground(t.e,x,args)}
+    plan = {**locked, **ground(t.e,x,args,locked)}
     errors = check(t.e,x,plan)
     require(not errors,str(errors))
     return plan
@@ -92,6 +95,10 @@ def run_agent(e, cache, choose=None):
                 locked = None
                 x, locked = allocate(t,**args)
                 result = locked
+            elif name=='calculate_test_feasibility':
+                from feasibility import feasibility
+                require(locked is not None and not args,'allocate first, no arguments')
+                result = feasibility(e,locked['unallocated_budget_usd'])
             elif name=='check_plan':
                 proposed = args['allocations']
                 require(isinstance(proposed,list),'allocation array required')

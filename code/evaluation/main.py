@@ -74,7 +74,7 @@ def evaluate(gemini):
                 errors.append('source mismatch')
             if 'queries' in e and 'actions' in trace and not trace['fallback']:
                 try:
-                    narrative = ground(e,trace['extraction'],trace['actions'][-1]['action']['args'])
+                    narrative = ground(e,trace['extraction'],trace['actions'][-1]['action']['args'],plan)
                     if any(plan[k]!=v for k,v in narrative.items()):
                         errors.append('grounding mismatch')
                 except (KeyError,TypeError,ValueError,IndexError):

@@ -3,6 +3,7 @@ import re
 from copy import deepcopy
 from extract import unit
 from metrics import measure
+from feasibility import feasibility
 from experiments import analyze, experiments, summary
 
 TOKEN = re.compile(r'\[\[(delivery_\d+)\]\]')
@@ -27,7 +28,7 @@ def fact(e, x, d):
     return text, [d['scope_id'],d['delivery_id'],*m['source_ids']]
 
 
-def ground(e,x,args):
+def ground(e,x,args,locked=None):
     out = deepcopy(args)
     rows = {d['delivery_id']:d for d in e['deliveries']}
     refs = out['evidence_refs_json']
@@ -59,6 +60,11 @@ def ground(e,x,args):
         ref['detail'] = render(ref['detail'],source=ref['source_id'])
     out['rationale'] = render(out['rationale'])
     for a in out['comparisons_json']:
+        if a['status']=='proposed':
+            for key,value in feasibility(e,locked['unallocated_budget_usd']).items():
+                if key in a and a[key]!=value:
+                    raise ValueError('incorrect '+key)
+                a[key] = value
         if a['status']=='analyzed':
             cid = a['comparison_id']
             arms = experiments(e['deliveries']).get(cid)

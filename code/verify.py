@@ -3,6 +3,7 @@ from collections import Counter
 from extract import active, safeguards
 from allocate import decide
 from experiments import experiments
+from feasibility import validate_test
 
 
 def sources(e):
@@ -46,6 +47,11 @@ def check(e, x, plan):
         if row['source_id'] not in ids:
             errors.append('unknown citation')
     for row in plan['comparisons_json']:
+        if row['status']=='proposed':
+            try:
+                validate_test(e,plan,row)
+            except ValueError as err:
+                errors.append(str(err))
         if row['status']=='analyzed':
             arms = experiments(e['deliveries']).get(row['comparison_id'],{})
             if len(arms)<2 or sorted(row['arms'])!=sorted(arms):
