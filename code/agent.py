@@ -1,4 +1,6 @@
-"""One isolated JSON-action conversation per campaign request."""
+"""Bounded decision batches and qualitative explanations with separate audit state."""
+import json
+import os
 from media import ask, require
 from planning import allocate, rules
 from allocate import decide
@@ -6,10 +8,6 @@ from tools import Tools
 from verify import check, sources
 from judge import numbers
 from grounding import ground, template
-
-
-import json
-import os
 from context_view import package, observation
 from feasibility import feasibility
 
@@ -18,6 +16,8 @@ Return {"actions":[{"tool":"allocate","args":{}}]} for default objective order.
 For independent reads return multiple {tool,args} in actions. Python allocates last
 by default. Set "investigate":true to see observations before deciding in an extra
 round. Never fund excluded scopes or peers. Check identity, windows and language.
+Media excerpts may be clipped. Opening is original time, not necessarily served.
+Use get_media for full segments and get_evidence for delivery-specific segment metrics.
 Available: get_scopes(), get_evidence(scope_ids?,delivery_ids?,include_ineligible?),
 get_ads(ad_ids), get_media(ad_ids), inspect_media(ad_id,question), get_peer_evidence(),
 get_ab_tests(), analyze_ab_test(comparison_id), compare_candidates(scope_ids?),
@@ -223,6 +223,8 @@ def run_agent(e, cache, choose=None):
             break
 
     if locked is not None:
+        # Rebuild the view so signed overrides and clearance decisions are current.
+        base['evidence'] = package(e,cache,x)
         state = dict(bookings=locked['allocations_json'],balance=locked['unallocated_budget_usd'],
                      constraints=x['constraints'])
         try:

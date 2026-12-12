@@ -13,10 +13,16 @@ def metric(m):
                 counts=[s['numerator'],s['denominator']], sources=m['source_ids'])
 
 
+def excerpt(text):
+    return text if len(text)<=160 else text[:157]+'...'
+
+
 def media_view(description):
     if 'segments' in description:
-        return dict(duration=description['duration'], opening=description['segments'][0])
-    return {k:description[k] for k in ('summary','text')}
+        first = description['segments'][0]
+        return dict(duration=description['duration'],opening={
+            key:excerpt(value) if isinstance(value,str) else value for key,value in first.items()})
+    return {k:excerpt(description[k]) for k in ('summary','text')}
 
 
 def package(e, cache, x=None):
@@ -29,6 +35,11 @@ def package(e, cache, x=None):
         limit = active(d,r)
         m = metric(measure(r,ds,unit(d,r,x)))
         m['deliveries'] = {v['delivery_id']:v['delivery_date'] for v in ds}
+        segments = [seg for row in ds for seg in row['video_segment_metrics']]
+        if segments:
+            m['served_ms'] = {row['delivery_id']:[min(v['segment_start_ms'] for v in row['video_segment_metrics']),
+                max(v['segment_end_ms'] for v in row['video_segment_metrics'])]
+                for row in ds if row['video_segment_metrics']}
         if limit:
             m['limit'] = {k:v for k,v in limit.items() if k not in ('scope_id','ad_id')}
         gates = [k for k in m['deliveries'] if k in x['manual'] and k not in x['cleared']]

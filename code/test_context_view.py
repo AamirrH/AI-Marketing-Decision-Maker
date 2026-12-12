@@ -4,6 +4,12 @@ from context_view import package
 
 
 class ContextTests(unittest.TestCase):
+    def test_long_media_is_only_shortened_in_context(self):
+        from context_view import media_view
+        full = dict(duration=10,segments=[dict(start=0,end=2,visual='a'*5000,audio='',text='')])
+        self.assertEqual(len(media_view(full)['opening']['visual']),160)
+        self.assertEqual(len(full['segments'][0]['visual']),5000)
+
     def test_scope_identity_and_unsettled_status(self):
         store = Store()
         self.addCleanup(store.db.close)
