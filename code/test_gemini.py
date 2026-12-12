@@ -1,0 +1,53 @@
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from urllib.error import HTTPError
+from unittest.mock import patch
+from evidence import ROOT
+from gemini_quota import Ledger, Paused, pacific_day
+
+
+class QuotaTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(dir=ROOT)
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name)/'quota.sqlite'
+        self.q = Ledger(self.path)
+
+    @patch('gemini_quota.time.sleep')
+    @patch('gemini_quota.time.time')
+    def test_persistent_limits(self,clock,sleep):
+        clock.return_value = 1770000000
+        def advance(seconds):
+            clock.return_value += seconds
+        sleep.side_effect = advance
+        def reserve():
+            return Ledger(self.path).reserve('model','decision',60,(12,100,2))
+        self.q.finish(reserve(),200,dict(promptTokenCount=55,totalTokenCount=61))
+        reserve()
+        self.assertGreaterEqual(sleep.call_args.args[0],60)
+        with self.assertRaises(Paused):
+            reserve()
+        self.assertEqual(self.q.totals(),[('model',2,55,6)])
+        advance(86400)
+        reserve()
+
+    @patch('gemini_quota.urlopen')
+    @patch('gemini_quota.time.sleep')
+    @patch('gemini_quota.time.time')
+    def test_retry(self,clock,sleep,send):
+        clock.return_value = 1770000000
+        sleep.side_effect = lambda n:setattr(clock,'return_value',clock.return_value+n)
+        send.side_effect = [HTTPError('test',429,'limit',{},io.BytesIO(
+            b'{"error":{"details":[{"retryDelay":"9s"}]}}')),io.BytesIO(b'{}')]
+        self.q.send(None,'model','decision',5,(12,100,5))
+        self.assertGreaterEqual(sleep.call_args.args[0],9)
+        self.assertEqual(self.q.totals()[0][1],2)
+
+    def test_pacific_midnight(self):
+        from datetime import datetime
+        for month,hour in [(1,8),(7,7)]:
+            now = datetime.fromisoformat(f'2026-{month:02d}-15T0{hour}:00:00+00:00').timestamp()
+            self.assertNotEqual(pacific_day(now),pacific_day(now-1))
