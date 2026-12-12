@@ -116,6 +116,37 @@ expressed only in the question depend on the planner requesting a creative
 review. A negative review blocks that placement. Missing intent can therefore
 survive to the evaluator. Inspect REVIEW and FAIL verdicts before submission.
 
+## Explanation routing and diagnostics
+
+The decision model still selects tools and placements. To use a separate
+OpenRouter writer, set EXPLANATION_MODEL to the desired JSON-capable model ID
+in the root configuration or process environment. An empty or absent setting
+uses LLM_MODEL. The sample runner checks the writer's :free suffix too.
+Changing this setting does not change the evaluator or media route.
+
+EXPLANATION_REASONING defaults to low on OpenRouter. Other choices are
+minimal, none (request disabled reasoning), or default (omit the override).
+Check [OpenRouter reasoning controls](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens)
+for compatibility. Providers may ignore or reject a setting. Use default
+for routes without configurable reasoning. The planner output ceilings and
+retry limits are unchanged.
+
+Direct Gemini accepts GEMINI_EXPLANATION_MODEL in the process environment.
+It defaults to GEMINI_MODEL. GEMINI_EXPLANATION_THINKING_BUDGET is optional
+and sends a nonnegative thinkingBudget only for explanations. Leave unset
+unless the model supports this option. Check [Gemini thinking](https://ai.google.dev/gemini-api/docs/thinking)
+before requesting zero. Gemini cost estimates still use blended rates.
+
+Inspect explanations in the sample summary or individual calls in a trace.
+Each recorded response lists finish_reason, reasoning_tokens, output_limit
+and empty_content. OpenRouter also provides native_finish_reason when available.
+requested_reasoning describes the requested policy, not proof it was honored.
+Missing provider counts are null. Reasoning tokens are part of output usage,
+so do not add them again. A length finish with empty content and reasoning
+equal to the entire completion count indicates a reasoning-only response.
+EmptyContent alone does not establish why the text was missing. No reasoning
+text is saved. HTTP failures without a model response have no token breakdown.
+
 ## Optional OpenRouter run
 
 Create .env beside the repository README, one KEY=value per line. Use
