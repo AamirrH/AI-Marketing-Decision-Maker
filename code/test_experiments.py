@@ -51,22 +51,18 @@ class ExperimentTests(unittest.TestCase):
         from agent import run_agent
         from unittest.mock import patch
         e = self.store.start(read('sample_marketing_requests')[0])
+        attempts = iter([True,False])
         def choose(ctx):
-            history = ctx['history']
-            if not history:
-                return dict(tool='get_ab_tests',args={})
-            cid = next(iter(history[0]['result']))
-            if len(history)==1:
-                return dict(tool='analyze_ab_test',args=dict(comparison_id=cid))
-            if len(history)==2:
-                return dict(tool='allocate',args={})
-            test = history[1]['result']
-            arms = [a['arm_id'] for a in test['arms']]
+            cid,test = next(iter(ctx['evidence']['tests'].items()))
+            if 'bookings' not in ctx:
+                return dict(actions=[dict(tool='get_ab_tests',args={}),
+                    dict(tool='analyze_ab_test',args=dict(comparison_id=cid))])
+            arms = list(test['assignment'])
             return dict(tool='submit_plan',args=dict(rationale='Respect the secondary ceiling.',
                 evidence_refs_json=[dict(source_id=cid,detail='Assignment records')],
                 creative_recommendations_json=[],comparisons_json=[dict(status='analyzed',
-                    comparison_id=cid,arms=arms[:1] if len(history)==3 else arms,
-                    varied=test['changed_element'],held_fixed=test['held_fixed'],
+                    comparison_id=cid,arms=arms[:1] if next(attempts) else arms,
+                    varied=test['varied'],held_fixed=test['held_fixed'],
                     finding='The cheaper variant missed the ceiling.')]))
         e['request'] = dict(e['request'],question='Analyze the completed comparison.')
         _,plan,trace = run_agent(e,{},choose)

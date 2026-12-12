@@ -121,6 +121,22 @@ class AgentTests(unittest.TestCase):
         self.assertTrue(locked)
         self.assertEqual(plan['allocations_json'],locked)
 
+    def test_batched_actions(self):
+        def choose(ctx):
+            self.assertNotIn('history',ctx)
+            if 'bookings' in ctx:
+                self.assertEqual(len(ctx['observations']),3)
+                return dict(rationale='Use qualifying placements.',comparisons_json=[],
+                            creative_recommendations_json=[],evidence_refs_json=[
+                            dict(source_id=ctx['evidence']['scopes'][0]['scope_id'],detail='Scope')])
+            return dict(actions=[dict(tool='compare_candidates',args={}),
+                                 dict(tool='get_ab_tests',args={}),
+                                 dict(tool='get_media',args=dict(ad_ids=list(ctx['evidence']['ads'])))])
+        _,plan,trace = run_agent(self.e,{},choose)
+        self.assertEqual(len(trace['rounds']),2)
+        self.assertFalse(trace['prose_fallback'] or trace['fallback'])
+        self.assertEqual(trace['actions'][3]['action']['tool'],'allocate')
+
     def test_feedback(self):
         for bad in [1,2]:
             actions = script(self.e,bad)
@@ -142,7 +158,7 @@ class AgentTests(unittest.TestCase):
 
     def test_boundaries(self):
         _,_,trace = run_agent(self.e,{},lambda ctx:dict(tool='get_evidence',args={'as_of':'future'}))
-        self.assertEqual(len(trace['actions']),12)
+        self.assertEqual(len(trace['actions']),3)
         self.assertTrue(all('error' in a for a in trace['actions']))
         with self.assertRaises(ValueError):
             calculate('eval(1)')
