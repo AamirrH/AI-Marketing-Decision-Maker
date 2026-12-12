@@ -139,3 +139,16 @@ class Safeguards(unittest.TestCase):
         self.assertIn('disputed Chicago',trace['actions'][1]['error'])
         self.assertEqual(len(trace['actions']),3)
         self.assertFalse(plan['allocations_json'])
+
+    def test_structured_rate_is_not_a_count(self):
+        from tools import Tools
+        from planning import allocate
+        r = read('sample_marketing_requests')[13]
+        t = Tools(self.store.start(r),{},[])
+        duplicate = dict(kind='minimum',metric=r['secondary_metric'],value=0.89)
+        self.assertEqual(t.compare(constraints=[duplicate]),t.compare())
+        with self.assertRaises(ValueError):
+            t.compare(constraints=[dict(duplicate,value=0.5)])
+        with self.assertRaisesRegex(ValueError,'empty args'):
+            allocate(t,[dict(kind='minimum',value=160,quote='Total budget USD 160.0')])
+        self.assertEqual(allocate(t)[1]['unallocated_budget_usd'],3)

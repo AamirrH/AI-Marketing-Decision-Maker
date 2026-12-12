@@ -21,8 +21,21 @@ def rules(e, constraints, ranking):
     texts = [r['question'],e['brief']]
     texts.extend(active(d,r).get('reason','') for d in e['deliveries'] if d['ad_source']=='campaign')
     for c in constraints:
-        quote, kind = c['quote'],c['kind']
-        require(len(quote.strip())>=8 and any(quote in text for text in texts),'quote exact source sentence')
+        kind = c['kind']
+        if kind=='minimum':
+            v = c.get('value')
+            if c.get('metric')==r['secondary_metric']:
+                limit = float(r['secondary_limit_pct'])
+                require(r['secondary_operator']=='>=' and type(v) in (int,float)
+                        and c.get('operator','>=')=='>=' and v in (limit,limit/100),
+                        'Conflicting secondary rule. Omit constraints and use the request limit.')
+                # Exact duplicates carry no authority. measure() applies the actual rate.
+                continue
+            require('metric' not in c and x['minimum'] and v==x['minimum'],
+                    'minimum is a confirmed outcome count only. Budget and percentage are automatic. '
+                    'Use empty args {} for default comparison or allocation.')
+        quote = c.get('quote','')
+        require(len(quote.strip())>=8 and any(quote in text for text in texts),'Quote an exact sentence for additional rules only. Omit constraints for built-in limits.')
         require(all(date<=r['as_of'] for date in re.findall(r'\d{4}-\d\d-\d\d',quote)),
                 'future terms')
         if kind=='exclude':
