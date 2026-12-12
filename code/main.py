@@ -1,4 +1,5 @@
 import argparse
+import gemini as google
 from agent import run_agent
 from media import describe
 import csv
@@ -30,7 +31,9 @@ def run(gemini=False):
         e = store.start(r)
         if not gemini:
             e.fetch()
-        if gemini:
+        if gemini and google.client:
+            e,x,plan,details = google.client.run_case(store,r,cache,run_agent)
+        elif gemini:
             x, plan, details = run_agent(e, cache)
         else:
             x = dict(extract(e),eligible_only=True)
@@ -68,7 +71,6 @@ if __name__ == '__main__':
     mode.add_argument('--bedrock', action='store_true')
     parser.add_argument('--allow-paid', action='store_true',help='allow paid models')
     args = parser.parse_args()
-    import gemini as google
     if args.gemini:
         google.configure(args.allow_paid)
     if args.bedrock:

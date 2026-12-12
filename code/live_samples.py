@@ -70,8 +70,11 @@ def run(store, requests, live, allow_paid=False, use_bedrock=False, use_gemini=F
                              destination=BASE/'media_descriptions.json')
         finally:
             save(folder/'media_calls.json',media_calls)
-        e = store.start(r)
-        x, plan, trace = run_agent(e,cache)
+        if use_gemini:
+            e,x,plan,trace = gemini.client.run_case(store,r,cache,run_agent)
+        else:
+            e = store.start(r)
+            x,plan,trace = run_agent(e,cache)
         errors = check(e,x,plan)
         save(folder/(cid+'.json'),dict(evidence=e,extraction=x,calculations=plan,**trace))
         wanted = expected[cid]

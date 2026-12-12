@@ -6,7 +6,8 @@ import os
 import re
 from urllib.request import Request
 
-from evidence import ROOT
+from evidence import ROOT, DATA
+from pathlib import Path
 from gemini_quota import Ledger, Paused
 
 BASE = ROOT/'tmp'/'gemini'
@@ -77,6 +78,41 @@ class Gemini:
         self.ledger = Ledger(BASE/'usage.sqlite')
         self.namespace = (group,values.get('GEMINI_RUN_ID','default'))
         self.hits = 0
+        self.thinking_budget = values.get('GEMINI_EXPLANATION_THINKING_BUDGET')
+        stamp = hashlib.sha256()
+        for path in sorted(Path(__file__).parent.glob('*.py'))+sorted(DATA.glob('*.sqlite')):
+            stamp.update(path.read_bytes())
+        self.revision = stamp.hexdigest()
+
+    def run_case(self,store,r,cache,planner):
+        from verify import check
+        e = store.start(r)
+        identity = [self.namespace,self.revision,self.models,self.rates,self.level,
+                    self.thinking_budget,os.getenv('PLANNING_TOKEN_BUDGET'),r,e['brief']]
+        digest = hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()
+        path = BASE/'cases'/(digest+'.json')
+        def media_hash(snapshot):
+            names = {p for d in snapshot['deliveries'] for p in (d['media_path'] or '').splitlines() if p}
+            public = {p:cache.get(p,{}).get('description') for p in names}
+            return hashlib.sha256(json.dumps(public,sort_keys=True).encode()).hexdigest()
+        if path.exists():
+            saved = json.loads(path.read_text(encoding='utf8'))
+            old,x,plan,trace = saved['case']
+            if (media_hash(old)==saved['media'] and store.replay(r,old)==old
+                    and not check(old,x,plan)):
+                for c in trace['calls']:
+                    c['resumed'] = True
+                self.hits += len(trace['calls'])
+                print('Resuming verified case',r['case_id'],flush=True)
+                return old,x,plan,trace
+        x,plan,trace = planner(e,cache)
+        if not check(e,x,plan):
+            path.parent.mkdir(parents=True,exist_ok=True)
+            tmp = path.with_suffix('.tmp')
+            tmp.write_text(json.dumps(dict(case=[e,x,plan,trace],media=media_hash(e)),
+                                      ensure_ascii=False,allow_nan=False),encoding='utf8')
+            tmp.replace(path)
+        return e,x,plan,trace
 
     def route(self,stage,data,media):
         if media:

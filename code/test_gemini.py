@@ -75,10 +75,18 @@ class QuotaTests(unittest.TestCase):
             e.fetch(scopes_only=True)
             e.fetch(include_ineligible=True)
             draft = scripted(dict(bookings=[],evidence=package(e,{})))
-            send.side_effect = [response(scripted({})),response(draft)]
-            for _ in range(2):
-                self.assertEqual(live_samples.run(store,[r],True,use_gemini=True),0)
+            send.side_effect = [response(scripted({})),HTTPError('mock',429,'limit',{},
+                io.BytesIO(b'{"error":{"details":[{"quotaId":"PerDay"}]}}')),response(draft)]
+            with self.assertRaises(Paused):
+                live_samples.run(store,[r],True,use_gemini=True)
+            # Move beyond the server cooldown while preserving the local ledger.
             self.assertEqual(send.call_count,2)
+            with patch('gemini_quota.time.time',return_value=2000000000):
+                self.assertEqual(live_samples.run(store,[r],True,use_gemini=True),0)
+            self.assertEqual(gemini.client.hits,1)
+            with patch('live_samples.run_agent',side_effect=AssertionError('replanned')):
+                self.assertEqual(live_samples.run(store,[r],True,use_gemini=True),0)
+            self.assertEqual(send.call_count,3)
             self.assertEqual(gemini.client.hits,2)
             for path in root.rglob('*.json'):
                 self.assertNotIn('fake-key',path.read_text(encoding='utf8'))
