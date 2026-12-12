@@ -11,7 +11,8 @@ def decide(e, x):
             for s in e['scopes']}
     shared = x['shared_cap'] if x['shared_cap'] is not None else funds
     candidates, metrics, allocations = [], [], []
-    block = any(t in r['question'].lower() for t in ('no partial blocks', 'full-budget alternatives'))
+    ranking = x.get('ranked_options')
+    block = x['block'] if 'block' in x else any(t in r['question'].lower() for t in ('no partial blocks', 'full-budget alternatives'))
     for (sid, aid), ds in placements(e).items():
         d = ds[0]
         limit = active(d, r)
@@ -36,9 +37,16 @@ def decide(e, x):
             score = p['value'] / (cap if block else spend)
         elif r['objective'] == 'max_confirmed_outcomes':
             score = floor(min(remaining, cap, caps[sid])*score)
+        if ranking is not None:
+            option = dict(scope_id=sid, ad_id=aid)
+            if option not in ranking:
+                continue
+            score = -ranking.index(option)
         candidates.append((-score, sid, aid, cap))
     for _, sid, aid, cap in sorted(candidates):
         amount = min(remaining, caps[sid], cap, shared if aid in x['shared_ads'] else funds)
+        if block and amount < cap:
+            continue
         if amount > 0:
             allocations.append(dict(ad_variant_id=aid, scope=dict(scope_id=sid), allocation_usd=amount))
             remaining = round(remaining - amount, 2)
