@@ -11,6 +11,7 @@ sys.path.insert(0, str(HERE.parent))
 from evidence import ROOT, DATA, read, Store
 from media import ask, require, CACHE
 from verify import check
+from clearance import replay_clearance
 from requirements_check import omissions, validate_review
 from grounding import ground
 from main import compact
@@ -44,7 +45,7 @@ def evaluate(gemini):
     store = Store()
     media = load(TRACES/'media.json')
     calls = list(media)
-    cache = load(CACHE) if gemini else {}
+    cache = load(CACHE) if CACHE.exists() else {}
     source = {r['case_id']:r for r in read('marketing_requests')}
     output = ROOT/'output.csv'
     require(b'\r' not in output.read_bytes(), 'line endings')
@@ -75,6 +76,7 @@ def evaluate(gemini):
                 errors.append('source mismatch')
             if 'queries' in e and 'actions' in trace and not trace['fallback']:
                 try:
+                    replay_clearance(trace,cache)
                     errors.extend(omissions(e,plan))
                     review = trace['actions'][-1]['coverage']
                     validate_review(e,plan,review)

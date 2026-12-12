@@ -34,13 +34,31 @@ def material(d,r):
                 limit=active(d,r),assets=hashes,copy=d['ad_copy'],cta=d['cta'],window_ms=window)
 
 
-def resolve(d,r,cache,calls):
-    source = material(d,r)
+def descriptions_for(source,cache):
     descriptions = {}
     for path,digest in source['assets'].items():
         entry = cache.get(path,{})
         require(entry.get('sha256')==digest and entry.get('description'),'missing or stale media')
         descriptions[path] = entry['description']
+    return descriptions
+
+
+def replay_clearance(trace,cache):
+    x = trace['extraction']
+    records = {d['delivery_id']:d for d in trace['evidence']['deliveries']}
+    for key in x['cleared']:
+        verdict = x['reviews'][key]
+        require(any(event['action']['tool']=='review_creative' and
+                    event.get('result',{}).get(key)==verdict for event in trace['actions']),
+                'missing clearance action')
+        source = material(records[key],trace['evidence']['request'])
+        require(source==verdict['source'] and verdict['approved'] is True,'clearance mismatch')
+        validate_evidence(source,descriptions_for(source,cache),verdict['evidence'])
+
+
+def resolve(d,r,cache,calls):
+    source = material(d,r)
+    descriptions = descriptions_for(source,cache)
     prompt = """Review only this delivered package against the effective clearance and request.
     Return JSON approved (boolean), reason (specific explanation), evidence (list of
     {path,quote,start_ms,end_ms}). Cite each file using an exact excerpt of its description.

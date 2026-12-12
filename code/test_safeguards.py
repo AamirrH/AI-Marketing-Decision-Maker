@@ -95,7 +95,15 @@ class Safeguards(unittest.TestCase):
                 t.review_creative([key])
             item['end_ms'] = end
             t.review_creative([key])
-            self.assertEqual(allocate(t)[0]['cleared'],[key])
+            approved = allocate(t)[0]
+            self.assertEqual(approved['cleared'],[key])
+            from clearance import replay_clearance
+            trace = dict(evidence=e,extraction=approved,actions=[
+                dict(action=dict(tool='review_creative'),result=t.reviews)])
+            replay_clearance(trace,t.cache)
+            t.cache[name]['sha256'] = 'changed'
+            with self.assertRaises(ValueError):
+                replay_clearance(trace,t.cache)
 
     def test_missing_deliverables(self):
         from requirements_check import omissions
