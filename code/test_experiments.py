@@ -47,6 +47,33 @@ class ExperimentTests(unittest.TestCase):
         self.assertGreater(counts['pooled'],0)
         self.assertLess(counts['pooled'],14)
 
+    def test_submit_requires_both_arms(self):
+        from agent import run_agent
+        e = self.store.start(read('sample_marketing_requests')[0])
+        def choose(ctx):
+            history = ctx['history']
+            if not history:
+                return dict(tool='get_ab_tests',args={})
+            cid = next(iter(history[0]['result']))
+            if len(history)==1:
+                return dict(tool='analyze_ab_test',args=dict(comparison_id=cid))
+            if len(history)==2:
+                return dict(tool='allocate',args={})
+            test = history[1]['result']
+            arms = [a['arm_id'] for a in test['arms']]
+            return dict(tool='submit_plan',args=dict(rationale='Respect the secondary ceiling.',
+                evidence_refs_json=[dict(source_id=cid,detail='Assignment records')],
+                creative_recommendations_json=[],comparisons_json=[dict(status='analyzed',
+                    comparison_id=cid,arms=arms[:1] if len(history)==3 else arms,
+                    varied=test['changed_element'],held_fixed=test['held_fixed'],
+                    finding='The cheaper variant missed the ceiling.')]))
+        _,plan,trace = run_agent(e,{},choose)
+        self.assertFalse(trace['fallback'])
+        self.assertIn('each visible experimental arm',trace['actions'][3]['error'])
+        finding = plan['comparisons_json'][0]['finding']
+        self.assertIn('12.0%',finding)
+        self.assertIn('4.0%',finding)
+
     def test_cutoff_and_case(self):
         rows = read('sample_marketing_requests')
         t = Tools(self.store.start(rows[0]),{},[])
