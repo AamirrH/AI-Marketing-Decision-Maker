@@ -28,6 +28,43 @@ def fact(e, x, d):
     return text, [d['scope_id'],d['delivery_id'],*m['source_ids']]
 
 
+def rollout(e, locked):
+    """Construct a cited summary from locked amounts and scope-level volume leaders."""
+    from collections import defaultdict
+    metrics = defaultdict(list)
+    for m in locked['decision_metrics_json']:
+        metrics[m['scope']['scope_id']].append(m)
+    amounts = {(a['scope']['scope_id'],a['ad_variant_id']):a['allocation_usd']
+               for a in locked['allocations_json']}
+    scopes = {s['scope_id']:s for s in e['scopes']}
+    lines, ids = [], set()
+    for sid, group in metrics.items():
+        if not scopes[sid]['eligible']:
+            continue
+        top = max((m['qualifying_outcomes'] or 0 for m in group),default=0)
+        for m in group:
+            aid = m['ad_variant_id']
+            amount = amounts.get((sid,aid))
+            n = m['qualifying_outcomes']
+            s = m['secondary']
+            leader = bool(top and n==top)
+            if amount is None and not (leader and s['meets_limit'] is not True):
+                continue
+            status = 'passes' if s['meets_limit'] else 'fails'
+            rate = (f"{s['numerator']}/{s['denominator']} ({s['value']}%) {status}"
+                    if s['value'] is not None else s['status'])
+            action = f"Book USD {amount:g}" if amount else 'Do not book'
+            label = ' (most confirmed outcomes)' if leader else ''
+            lines.append(f"{scopes[sid]['region']} {aid}{label} had {n} confirmed outcomes. "
+                         f"{s['name']} {rate} against {s['operator']} {s['limit']:g}%. {action}.")
+            ids.update([sid,*m['source_ids']])
+            ids.update(d['delivery_id'] for d in e['deliveries']
+                       if (d['scope_id'],d['ad_id'])==(sid,aid))
+    total = round(sum(amounts.values()),2)
+    lines.append(f"USD {total:g} allocated, USD {locked['unallocated_budget_usd']:g} remaining.")
+    return ' '.join(lines), sorted(ids)
+
+
 def ground(e,x,args,locked=None):
     out = deepcopy(args)
     rows = {d['delivery_id']:d for d in e['deliveries']}
@@ -58,7 +95,15 @@ def ground(e,x,args,locked=None):
         return ' '.join(pieces)
     for ref in list(refs):
         ref['detail'] = render(ref['detail'],source=ref['source_id'])
-    out['rationale'] = render(out['rationale'])
+    if '[[rollout]]' in out['rationale']:
+        before,after = out['rationale'].split('[[rollout]]',1)
+        sentence, keys = rollout(e,locked)
+        out['rationale'] = ' '.join(filter(None,[render(before.strip()),sentence,
+                                                 render(after.lstrip('. '))]))
+        refs.extend(dict(source_id=k,detail='Rollout evidence for '+k) for k in keys if k not in cited)
+        cited.update(keys)
+    else:
+        out['rationale'] = render(out['rationale'])
     for a in out['comparisons_json']:
         if a['status']=='proposed':
             for key,value in feasibility(e,locked['unallocated_budget_usd']).items():

@@ -5,7 +5,7 @@ from allocate import decide
 from tools import Tools
 from verify import check, sources
 from judge import numbers
-from grounding import ground
+from grounding import ground, rollout
 from requirements_check import omissions, review
 
 PROMPT = """Investigate the request. Return ONE JSON action {"tool":"name","args":{}}.
@@ -41,6 +41,11 @@ submit_plan(rationale,evidence_refs_json,creative_recommendations_json,compariso
 uses the last allocation automatically. Last three fields are arrays of objects.
 Cite records with source_id and detail. Creative entries need ad_variant_id,element,
 proposed_change,reference,reason,source_id. Cite exact visual, timestamp or copy.
+Ordinary regional or ad rankings are not experiments. Use comparisons_json: [] unless
+there is a recorded test or a genuine proposed experiment. Never invent an ID.
+For ordinary decisions start rationale with [[rollout]] and add qualitative context.
+This inserts verified numbers, rejected volume leaders and citations. Do not type
+numbers in rationale or evidence details, including dollar amounts or percentages.
 For comparisons provide status analyzed or proposed, comparison_id (null for proposed),
 arms,varied,held_fixed string lists and finding or decision_rule. Python adds each arm’s counts and metrics. Provide qualitative interpretation, avoid causal claims for compromised tests. For proposals give two distinct arms and nonempty varied and held_fixed.
 Include the literal objective and secondary_metric identifiers in decision_rule,
@@ -74,6 +79,8 @@ def submit(t, x, locked, args, history):
                 and (a['ad_variant_id'] is None or t.ads([a['ad_variant_id']])), 'creative fields')
     for a in args['comparisons_json']:
         if a['status']=='analyzed':
+            require(a.get('comparison_id'),
+                    'No test ID. For regional rankings use comparisons_json: [], rationale "[[rollout]]" plus qualitative context and no digits in evidence details.')
             t.tests(a['comparison_id'])
         for k in ('arms','varied','held_fixed'):
             require(isinstance(a[k],list) and all(isinstance(v,str) for v in a[k]),k)
@@ -114,7 +121,8 @@ def run_agent(e, cache, choose=None):
             elif name=='allocate':
                 locked = None
                 x, locked = allocate(t,**args)
-                result = locked
+                result = dict(locked,rollout_summary=rollout(e,locked)[0],
+                              allocated_usd=round(sum(v['allocation_usd'] for v in locked['allocations_json']),2))
             elif name=='calculate_test_feasibility':
                 from feasibility import feasibility
                 require(locked is not None and not args,'allocate first, no arguments')
@@ -149,6 +157,10 @@ def run_agent(e, cache, choose=None):
             event['result'] = result
         except (KeyError,ValueError,TypeError,ArithmeticError,SyntaxError,AttributeError,IndexError) as err:
             event['error'] = str(err)[:200]
+            if name=='submit_plan' and locked is not None:
+                event['repair'] = ('Use [[rollout]] in rationale instead of literal numbers. '
+                                   'Write evidence details without digits. Do not turn rankings into tests.')
+                event['verified_rollout'] = rollout(e,locked)[0]
             failures += int(name=='submit_plan')
         history.append(event)
         if failures>=2:
