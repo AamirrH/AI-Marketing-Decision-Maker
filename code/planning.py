@@ -2,7 +2,7 @@
 import math
 import re
 from allocate import decide
-from extract import active, number
+from extract import active, number, safeguards, signed_terms
 from media import require
 from metrics import placements
 
@@ -14,8 +14,8 @@ def rules(e, constraints, ranking):
         require(isinstance(ranking,list),'ranked_options list')
         pairs = [(v['scope_id'],v['ad_id']) for v in ranking]
         require(len(set(pairs))==len(pairs) and set(pairs)<=options.keys(),'invalid ranking')
-    x = dict(values={}, minimum=0, shared_ads=[], shared_cap=None, excluded=[],
-             manual=[], cleared=[], block=False, ranked_options=ranking,
+    x = dict(**safeguards(r), excluded=[],
+             manual=[], cleared=[], ranked_options=ranking, constraints=constraints,
              brief_budget=number(r'Total budget.*?USD ([\d,]+)', e['brief']))
     texts = [r['question'],e['brief']]
     texts.extend(active(d,r).get('reason','') for d in e['deliveries'] if d['ad_source']=='campaign')
@@ -26,23 +26,29 @@ def rules(e, constraints, ranking):
                 'future terms')
         if kind=='exclude':
             require(c['id'] in {v for pair in options for v in pair},'unknown exclusion')
+            require(c['id'] in re.findall(r'\b(?:scope|ad)_\d+\b',quote)
+                    and re.search(r'exclud|closed|ineligible|do not (?:fund|book)|unavailable',quote,re.I),
+                    'exclusion must name the excluded entity')
             x['excluded'].append(c['id'])
         elif kind=='block':
-            x['block'] = True
+            require(x['block'] and re.search('no partial blocks|full-budget alternatives',quote,re.I),'indivisible booking required')
         else:
             v = c['value']
             require(type(v) in (int,float) and math.isfinite(v) and v>=0 and
                     v in [float(n) for n in re.findall(r'(?<![\w-])\d+(?:\.\d+)?',quote.replace(',',''))],
                     'numeric value must appear in quote')
             if kind=='minimum':
-                x['minimum'] = max(v,x['minimum'])
+                require(v==x['minimum']==number(r'at least (\d+) confirmed outcomes',quote),
+                        'minimum must match the evidence threshold')
             elif kind=='shared_cap':
-                require(x['shared_cap'] is None and c['ad_ids'] and
-                        set(c['ad_ids'])<={a for _,a in options},'one shared cap group')
-                x.update(shared_cap=v,shared_ads=c['ad_ids'])
+                require(x['shared_cap']==v and set(c['ad_ids'])==set(x['shared_ads'])
+                        and 'shared cap' in quote.lower() and '$'+format(v,'g') in quote,
+                        'shared cap amount and membership must match current terms')
             elif kind=='unit_value':
                 require(c['id'] in {a for _,a in options} and c['id'] in quote,'quote ad and value')
-                x['values'][c['id']] = v
+                require(x['values'].get(c['id'])==v and
+                        signed_terms(dict(r,question=quote)).get(c['id'])==v,
+                        'price must be paired with this ad in current contribution terms')
             else:
                 raise ValueError('unsupported rule: calculate separately and explain')
     return x

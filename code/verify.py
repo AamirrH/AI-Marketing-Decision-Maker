@@ -1,6 +1,6 @@
 import re
 from collections import Counter
-from extract import active
+from extract import active, safeguards
 from allocate import decide
 from experiments import experiments
 
@@ -19,6 +19,9 @@ def sources(e):
 def check(e, x, plan):
     errors = []
     r = e['request']
+    for field,expected in safeguards(r).items():
+        if x.get(field)!=expected:
+            errors.append('source mismatch: '+field)
     for k, v in decide(e, x).items():
         if plan[k] != v:
             errors.append('replay '+k)
