@@ -1,5 +1,6 @@
 """Explicit opt-in Gemini REST client with JSON validation and media caching."""
 import router
+import gemini
 import bedrock
 import base64
 import hashlib
@@ -19,12 +20,17 @@ def ask(calls, stage, prompt, data, validate, media=None):
         return bedrock.client.ask(calls,stage,prompt,data,validate,media)
     if router.config:
         return router.ask(calls, stage, prompt, data, validate, media)
-    model = (os.getenv('GEMINI_VIDEO_MODEL') if media else None) or os.environ['GEMINI_MODEL']
-    if not media and stage=='explain':
-        model = os.getenv('GEMINI_EXPLANATION_MODEL') or model
-    if not re.fullmatch(r'[A-Za-z0-9._-]+', model):
-        raise ValueError('model name')
-    rates = [float(os.environ['GEMINI_'+k+'_USD_PER_MILLION']) for k in ('INPUT','OUTPUT')]
+    client = gemini.client
+    if client:
+        model = client.route(stage,data,media)
+        rates = client.rates
+    else:
+        model = (os.getenv('GEMINI_VIDEO_MODEL') if media else None) or os.environ['GEMINI_MODEL']
+        if not media and stage=='explain':
+            model = os.getenv('GEMINI_EXPLANATION_MODEL') or model
+        if not re.fullmatch(r'[A-Za-z0-9._-]+', model):
+            raise ValueError('model name')
+        rates = [float(os.environ['GEMINI_'+k+'_USD_PER_MILLION']) for k in ('INPUT','OUTPUT')]
     parts = [{'text': json.dumps(data,ensure_ascii=False,separators=(',',':'))}]
     if media:
         parts.append({'inlineData':dict(mimeType=mimetypes.guess_type(media.name)[0],
@@ -41,11 +47,15 @@ def ask(calls, stage, prompt, data, validate, media=None):
             body['generationConfig']['thinkingConfig'] = dict(thinkingBudget=int(thinking))
         if bounded:
             body['generationConfig']['maxOutputTokens'] = data['output_token_limit']
-        req = urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',
-                                     json.dumps(body).encode(), {'Content-Type':'application/json',
-                                     'x-goog-api-key':os.environ['GEMINI_API_KEY']})
-        with urllib.request.urlopen(req,timeout=180) as response:
-            result = json.load(response)
+        resumed = False
+        if client:
+            result,resumed = client.generate(model,stage,body,media)
+        else:
+            req = urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',
+                                         json.dumps(body).encode(), {'Content-Type':'application/json',
+                                         'x-goog-api-key':os.environ['GEMINI_API_KEY']})
+            with urllib.request.urlopen(req,timeout=180) as response:
+                result = json.load(response)
         usage = result['usageMetadata']
         i = usage['promptTokenCount']
         o = usage['totalTokenCount']-i
@@ -60,6 +70,8 @@ def ask(calls, stage, prompt, data, validate, media=None):
                       empty_content=not ''.join(texts).strip())
         if stage=='explain':
             record['requested_reasoning'] = body['generationConfig'].get('thinkingConfig')
+        if client:
+            record['resumed'] = resumed
         calls.append(record)
         try:
             if record['empty_content']:

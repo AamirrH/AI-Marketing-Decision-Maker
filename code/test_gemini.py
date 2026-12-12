@@ -51,3 +51,35 @@ class QuotaTests(unittest.TestCase):
         for month,hour in [(1,8),(7,7)]:
             now = datetime.fromisoformat(f'2026-{month:02d}-15T0{hour}:00:00+00:00').timestamp()
             self.assertNotEqual(pacific_day(now),pacific_day(now-1))
+
+    @patch('gemini_quota.urlopen')
+    def test_pilot(self,send):
+        import gemini
+        import live_samples
+        from benchmark import scripted
+        from evidence import Store,read
+        from context_view import package
+        from contextlib import closing
+        root = self.path.parent
+        r = read('sample_marketing_requests')[13]
+        store = Store()
+        def response(obj):
+            return io.BytesIO(json.dumps(dict(usageMetadata=dict(promptTokenCount=30,totalTokenCount=60),
+                candidates=[dict(finishReason='STOP',content=dict(parts=[
+                dict(thought=True,text='hidden'),dict(text=json.dumps(obj))]))])).encode())
+        with closing(store.db),patch.object(gemini,'ROOT',root),patch.object(gemini,'BASE',root/'state'),patch.object(
+                live_samples,'BASE',root/'results'),patch.object(gemini,'client',None),patch.dict(
+                'os.environ',dict(MODEL_PROVIDER='gemini',GEMINI_API_KEY='fake-key',
+                                  GEMINI_RPM='60000'),clear=True),patch('builtins.print'):
+            e = store.start(r)
+            e.fetch(scopes_only=True)
+            e.fetch(include_ineligible=True)
+            draft = scripted(dict(bookings=[],evidence=package(e,{})))
+            send.side_effect = [response(scripted({})),response(draft)]
+            for _ in range(2):
+                self.assertEqual(live_samples.run(store,[r],True,use_gemini=True),0)
+            self.assertEqual(send.call_count,2)
+            self.assertEqual(gemini.client.hits,2)
+            for path in root.rglob('*.json'):
+                self.assertNotIn('fake-key',path.read_text(encoding='utf8'))
+                self.assertNotIn('hidden',path.read_text(encoding='utf8'))

@@ -7,6 +7,7 @@ from contextlib import closing
 
 import router
 import bedrock
+import gemini
 from agent import run_agent
 from evidence import ROOT, Store, read
 from media import describe
@@ -26,13 +27,15 @@ def usage(trace):
     explanations = [{k:c.get(k) for k in ('model','finish_reason','native_finish_reason',
                     'requested_reasoning','reasoning_tokens','output','output_limit','empty_content','invalid')}
                     for c in calls if c.get('stage')=='explain']
-    return dict(estimated_case_usd=round(sum(c.get('cost',0) for c in calls),8),
+    return dict(resumed_calls=sum(bool(c.get('resumed')) for c in calls),
+                new_model_calls=sum(not c.get('resumed') for c in calls),
+                estimated_case_usd=round(sum(c.get('cost',0) for c in calls),8),
                 explanations=explanations,model_calls=len(calls),input_tokens=tokens['input'],output_tokens=tokens['output'],
                 total_tokens=sum(tokens.values()),planning_token_budget=trace['planning_token_budget'],
                 skipped_rounds=[v['stage'] for v in trace['rounds'] if v.get('skipped')])
 
 
-def run(store, requests, live, allow_paid=False, use_bedrock=False):
+def run(store, requests, live, allow_paid=False, use_bedrock=False, use_gemini=False):
     catalog = {}
     for r in requests:
         e = store.start(r)
@@ -42,13 +45,15 @@ def run(store, requests, live, allow_paid=False, use_bedrock=False):
              for p in (d['media_path'] or '').splitlines() if p}
     print(f'{len(requests)} sample(s), {len(names)} unique media files before caching.')
     if not live:
-        print('Preview only. Use --openrouter or --bedrock --allow-paid to call the models.')
+        print('Preview only. Use --gemini, --openrouter or --bedrock --allow-paid to call the models.')
         return 0
-    if use_bedrock:
+    if use_gemini:
+        gemini.configure(allow_paid,'samples')
+    elif use_bedrock:
         bedrock.configure(allow_paid)
     else:
         router.configure()
-    if not use_bedrock and not allow_paid and any(not model.endswith(':free') for model in (
+    if not use_gemini and not use_bedrock and not allow_paid and any(not model.endswith(':free') for model in (
             router.config['LLM_MODEL'],router.config['VLM_MODEL'],
             router.config.get('EXPLANATION_MODEL') or router.config['LLM_MODEL'])):
         raise SystemExit('Select :free models or explicitly opt in with --allow-paid.')
@@ -96,6 +101,7 @@ if __name__=='__main__':
     group.add_argument('--case', help='one sample case ID (defaults to the first sample)')
     group.add_argument('--all', action='store_true',help='all worked examples')
     providers = parser.add_mutually_exclusive_group()
+    providers.add_argument('--gemini',action='store_true',help='use Google AI Studio')
     providers.add_argument('--bedrock',action='store_true',help='use Amazon Bedrock')
     providers.add_argument('--openrouter',action='store_true',help='enable live requests')
     parser.add_argument('--allow-paid',action='store_true',help='allow models without :free suffix')
@@ -106,4 +112,5 @@ if __name__=='__main__':
         parser.error('Unknown sample ID')
     store = Store()
     with closing(store.db):
-        raise SystemExit(run(store,selected,args.openrouter or args.bedrock,args.allow_paid,args.bedrock))
+        raise SystemExit(gemini.cli(lambda:run(store,selected,args.openrouter or args.bedrock or args.gemini,
+                                               args.allow_paid,args.bedrock,args.gemini)))

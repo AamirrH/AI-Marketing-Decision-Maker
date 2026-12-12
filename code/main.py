@@ -66,12 +66,15 @@ if __name__ == '__main__':
     mode.add_argument('--gemini', action='store_true')
     mode.add_argument('--openrouter', action='store_true')
     mode.add_argument('--bedrock', action='store_true')
-    parser.add_argument('--allow-paid', action='store_true',help='authorize Bedrock inference')
+    parser.add_argument('--allow-paid', action='store_true',help='allow paid models')
     args = parser.parse_args()
+    import gemini as google
+    if args.gemini:
+        google.configure(args.allow_paid)
     if args.bedrock:
         import bedrock
         bedrock.configure(args.allow_paid)
     if args.openrouter:
         import router
         router.configure()
-    run(args.gemini or args.openrouter or args.bedrock)
+    google.cli(lambda:run(args.gemini or args.openrouter or args.bedrock))
