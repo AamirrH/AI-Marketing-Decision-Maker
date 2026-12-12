@@ -6,7 +6,7 @@ from samples import Store, read, signature
 
 
 def script(e, bad=0):
-    sid = e['scopes'][0]['scope_id']
+    sid = next(s['scope_id'] for s in Tools(e,{},[]).scopes() if s['eligible'])
     def submit(source):
         return dict(tool='submit_plan', args=dict(rationale='Review settled results.',
             evidence_refs_json=[dict(source_id=source,detail='scope eligibility')],
@@ -25,11 +25,30 @@ class AgentTests(unittest.TestCase):
     def test_examples(self):
         expected = {r['case_id']:json.loads(r['allocations_json']) for r in read('sample_output')}
         for r in self.requests:
-            e = self.store.collect(r)
+            e = self.store.start(r)
             actions = script(e)
             _,plan,trace = run_agent(e,{},lambda ctx:next(actions))
             self.assertFalse(trace['fallback'])
             self.assertEqual(signature(plan['allocations_json']),signature(expected[r['case_id']]))
+
+    def test_selective_comparison(self):
+        from planning import allocate
+        e = self.store.start(self.requests[1])
+        t = Tools(e,{},[])
+        self.assertEqual(t.rows,[])
+        scopes = t.scopes()
+        eligible = [s['scope_id'] for s in scopes if s['eligible']]
+        excluded = next(s['scope_id'] for s in scopes if not s['eligible'])
+        one = t.read('compare_candidates',dict(scope_ids=eligible[:1]))
+        self.assertEqual({d['scope_id'] for d in t.rows},set(eligible[:1]))
+        self.assertTrue(any(m['reasons'] for m in one))
+        all_rows = t.compare(eligible)
+        self.assertTrue(all(d['scope']['eligible'] for d in t.rows))
+        self.assertEqual(sum(m['preview_usd'] for m in all_rows),154)
+        self.assertTrue(t.evidence([excluded],include_ineligible=True))
+        plan = allocate(t)[1]
+        self.assertEqual(len(plan['decision_metrics_json']),len(all_rows))
+        self.assertEqual(self.store.replay(self.requests[1],e),e)
 
     def test_feedback(self):
         for bad in [1,2]:

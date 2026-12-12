@@ -4,7 +4,10 @@ import math
 import operator
 from evidence import DATA
 from media import ask, require
-from metrics import measure
+from metrics import measure, placements
+from extract import active
+from planning import rules
+from allocate import decide
 
 OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
        ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv}
@@ -38,7 +41,7 @@ class Tools:
             'get_scopes': self.scopes, 'get_ads': self.ads,
             'get_evidence': self.evidence, 'get_peer_evidence': self.peers,
             'get_media': self.media, 'inspect_media': self.inspect,
-            'compute_metrics': self.metrics, 'calculate': calculate
+            'compare_candidates': self.compare, 'compute_metrics': self.metrics, 'calculate': calculate
         }[name](**args)
         return result
 
@@ -87,6 +90,44 @@ class Tools:
             results[p] = ask(self.calls,'media','Answer the evidence question in JSON field answer. Cite exact text or timestamps.',
                              dict(question=question),validate,path)
         return results
+
+    def compare(self, scope_ids=None, constraints=None):
+        rows = self.evidence(scope_ids=scope_ids)
+        subset = dict(self.e, deliveries=rows)
+        x = rules(subset,constraints or [],None)
+        plan = decide(subset,x)
+        funded = {(a['scope']['scope_id'],a['ad_variant_id']):a['allocation_usd']
+                  for a in plan['allocations_json']}
+        options = placements(subset)
+        result = []
+        for m in plan['decision_metrics_json']:
+            key = (m['scope']['scope_id'],m['ad_variant_id'])
+            ds = options[key]
+            d = ds[0]
+            limit = active(d,self.r)
+            s,p = m['secondary'],m['primary']
+            reasons = []
+            if s['status']!='confirmed':
+                reasons.append('secondary '+s['status'])
+            elif not s['meets_limit']:
+                reasons.append('secondary limit failed')
+            if p['value'] is None:
+                reasons.append('primary '+p['status'])
+            elif p['value']<=0 or not m['qualifying_outcomes'] or not m['spend_usd']:
+                reasons.append('no positive supported return')
+            if (m['qualifying_outcomes'] or 0)<x['minimum']:
+                reasons.append('below minimum outcomes')
+            if set(key).intersection(x['excluded']):
+                reasons.append('explicit exclusion')
+            if 0 in (limit.get('max_spend_usd'),limit.get('remaining_capacity'),d['scope']['max_spend_usd']):
+                reasons.append('no capacity')
+            if not reasons and key not in funded:
+                reasons.append('lower priority or insufficient remaining budget or cap')
+            result.append(dict(**m,region=d['scope']['region'],
+                               delivery_ids=[v['delivery_id'] for v in ds],
+                               scope_cap=d['scope']['max_spend_usd'], ad_cap=limit.get('max_spend_usd'),
+                               preview_usd=funded.get(key,0),reasons=reasons))
+        return result
 
     def metrics(self, delivery_ids):
         rows = self.evidence(delivery_ids=delivery_ids,include_ineligible=True)
