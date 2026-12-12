@@ -16,48 +16,75 @@ For validation and reports run
 The sample check compares placement amounts and available primary and secondary
 values against all 37 examples. It does not grade prose.
 
-## Planning agent
+## Compact planning
 
-Both model flags run agent.py. The offline command retains the deterministic
-baseline for regression checks. Each model conversation begins with one
-request and brief. The runner starts with the request and brief. get_scopes returns metadata,
-including excluded audiences. get_evidence filters by eligibility, campaign,
-case and cutoff before querying reports. Pass include_ineligible=true and
-specific scope_ids to investigate excluded audiences. Peer evidence requires
-its own tool. Traces record queries for replay. Only requested tool results
-enter the conversation. A JSON action selects one
-operation per turn. The budget of 12 actions includes submission. Provider
-retries and secondary media calls can increase the actual HTTP count.
+The model paths start with cached media preprocessing. Python loads all
+case scopes and cutoff-visible campaign deliveries, including short summaries
+of excluded placements. Only eligible inventory enters allocation. The model
+sees the request, brief, scope dimensions (including audience, age, language,
+device, OS and channel), ads, measurement status, selected report IDs, limits,
+A/B summaries and media excerpts. Pending rates and pass flags remain null.
+The video opening is not necessarily part of the served interval.
 
-Tools bind the cutoff, scope and ad catalog. compare_candidates(scope_ids, constraints) retrieves selected eligible scopes
-and previews metrics, source IDs, spending and rejection reasons in one call.
-Allocation independently loads all eligible placements. Audit rows never
-enter the funding pool. Use the calculator for unusual
-arithmetic. The allocator accepts optional ranked placements and quoted
-minimums, exclusions, unit values, indivisible bookings and one shared cap.
-The quote check verifies presence, not interpretation. Explain other rules
-in the rationale and reflect their effect in the ranking. Semantic review
-remains necessary for omitted rules and incorrect interpretations.
+The default flow has two planner responses. First the model chooses actions.
+Python runs the reads, verifies and locks an allocation, then requests four
+qualitative fields. Python renders numerical facts and citations. The model
+cannot replace dollar amounts in the explanation.
 
-The model writes qualitative reasoning without placeholders. Python adds
-allocation figures and citations automatically. Cite a delivery as source_id
-to include its measured results and audience status. On the final submission
-attempt Python replaces missing or numeric rationale and citation text with
-deterministic prose. The original action stays in the trace. The evaluator
-replays this repair when the action carries prose_fallback. A recovered plan
-still needs valid citations, decision checks and independent coverage approval.
-In live sample summaries prose_fallback marks accepted repairs and fallback
-marks a conservative hold. This does not validate qualitative
-claims, spelled-out numbers or every structured test field.
+Example decision payload
 
-check_plan compares proposed splits to deterministic replay. submit_plan
-only accepts narrative fields and citations. Python supplies the monetary
-and metric fields. One rejected submission can be corrected within the
-remaining budget. Exhaustion produces a flagged full hold. Traces retain
-actions, observations, errors and provider usage. The extraction trace key
-contains internal allocator settings for evaluator compatibility.
-Run python -m unittest discover -s code to exercise scripted actions across
-the worked set. No model quality claim follows from scripted tests.
+```json
+{"actions":[{"tool":"compare_candidates","args":{}},{"tool":"get_ab_tests","args":{}},{"tool":"allocate","args":{}}]}
+```
+
+A batch executes locally in sequence. Allocation runs after reads and reviews,
+and before requested test feasibility. A batch of reads alone implies default
+allocation unless the model sets `investigate` to true to see observations
+before deciding. Use `get_evidence` with specific delivery IDs for underlying
+reports, `get_media` with ad_ids for cached detail, and `get_peer_evidence`
+for separate peer context. Peers cannot receive funding. The planner may
+supply quoted constraints or an exclusive ordered list of placements. Omit
+ranked_options for objective order. An explicit empty list means hold.
+
+### Limits and traces
+
+- Up to three decision rounds, twelve pre-explanation actions, four targeted
+  media or clearance operations, one explanation and one correction.
+  The ordinary path needs one decision and one explanation. Auxiliary
+  inference, provider retries and separate evaluation add traffic.
+- The process environment variable `PLANNING_TOKEN_BUDGET` defaults to 16000
+  per case. It is an estimated admission limit. Prompts use UTF-8 bytes
+  divided by three plus overhead. Completed calls use reported consumption.
+  Each planner round targets at most 6500 tokens including a requested output
+  ceiling of 1536 for decisions or 2048 for explanations. Large observations
+  are omitted whole with their keys recorded. If the core evidence cannot fit
+  with 256 output tokens the round is skipped. Auxiliary calls count toward
+  subsequent admission but can overshoot. No daily quota enforcement.
+- Execution context excludes the raw action log. Local traces retain full
+  evidence, tool events, round contexts and responses, estimates and usage.
+  `extraction` contains allocator settings. Sample summaries include reported
+  case tokens and skipped rounds. Preprocessing calls are logged separately.
+- Malformed or ungrounded explanations get one correction within budget.
+  If both drafts fail, or budget or a terminal explanation transport error
+  prevents further generation, Python keeps the verified lock and supplies
+  a cited template. `prose_fallback` flags it. The template drops untrusted
+  creative and comparison fields and can require follow-up review. Without
+  a verifiable lock, `fallback` flags a conservative hold. Terminal provider
+  failures before allocation can stop a run.
+
+### Network-free benchmark
+
+Run `python code/benchmark.py` for the 37 worked examples. It scripts default
+allocation and a short explanation, checks expected placements, balances,
+metric values and source replay, and captures the independent judge input
+without calling a provider. It does not modify scored files. It uses an empty
+media cache and cannot establish real model behavior, reasoning-token usage,
+semantic accuracy or the cost of optional tools.
+
+At this revision all 37 scripted cases passed in two rounds. Estimated
+planning tokens per case averaged 6101 (median 6597, maximum 7815).
+Estimated judge input averaged 5284 tokens, excluding the judge response.
+Do not treat these as provider usage. Actual usage belongs in the run report.
 
 ## Decision safeguards
 
@@ -77,13 +104,17 @@ Python adds the computed feasibility fields. Proposed costs never reduce
 the rollout balance. Unrecognized price and calendar language requires
 semantic review.
 
-On model runs, submission checks for missing comparisons and explicit
-test or creative requests. A separate model call checks coverage of each
-request sentence and its subtasks. Rejections return to the planner within
-the action limit. Two rejected submissions or exhaustion yield a full hold.
-Coverage and clearance calls add to provider usage. The evaluator replays
-the saved checks. Offline baseline runs cannot establish semantic coverage
-or grant creative clearance.
+The planner does not call a separate coverage judge. The scored model
+evaluator assesses requirement coverage, creative relevance, interpretation
+and decision quality together after CSV generation. It receives evidence,
+cited details and the plan without the conversation history. It cannot alter
+funding. Code still checks source visibility, arithmetic, allocation replay,
+approval evidence, test structure and recognized cost and timing terms.
+Wording patterns no longer demand a proposed test, creative or specific
+decision-rule vocabulary. Effective approval terms remain binding. Conditions
+expressed only in the question depend on the planner requesting a creative
+review. A negative review blocks that placement. Missing intent can therefore
+survive to the evaluator. Inspect REVIEW and FAIL verdicts before submission.
 
 ## Optional OpenRouter run
 
@@ -134,10 +165,9 @@ for all models and modalities. Tiered pricing may differ.
 
 The client sends original media as inline bytes, caches by SHA-256 in
 media_descriptions.json and reuses existing entries even across model changes.
-Use a fresh checkout for a cold run. Planning actions, comparison review,
-prose and an independent judge use JSON responses. Schema failures get one
-retry, followed by deterministic fallback for unsuccessful text stages.
-Transport errors or repeated media failures stop the run. Model outputs may
+Use a fresh checkout for a cold run. Planning, explanations and the independent judge use JSON responses.
+Planner response retries follow the limits above. Repeated preprocessing
+failures stop the run. Model outputs may
 vary despite zero temperature. The bundled offline run uses no models.
 Live Gemini behavior and cost have not been verified.
 
