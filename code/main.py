@@ -1,0 +1,51 @@
+import csv
+import json
+from evidence import ROOT, DATA, Store, read
+from allocate import decide
+from extract import extract
+from explain import explain
+from verify import check
+
+CODE = ROOT / 'code'
+
+
+def compact(x):
+    return json.dumps(x, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+
+
+def run():
+    store = Store()
+    requests = read('marketing_requests')
+    fields = (DATA/'output.csv').read_text(encoding='utf-8-sig').strip().split(',')
+    traces = CODE/'traces'
+    traces.mkdir(exist_ok=True)
+    rows = []
+    for r in requests:
+        e = store.collect(r)
+        x = extract(e)
+        plan = decide(e, x)
+        explain(e, x, plan)
+        errors = check(e, x, plan)
+        if errors:
+            raise ValueError(r['case_id'], errors)
+        trace = dict(evidence=e, extraction=x, calculations=plan, calls=[], fallback=True)
+        (traces/(r['case_id']+'.json')).write_text(compact(trace), encoding='utf8')
+        row = dict(case_id=r['case_id'])
+        for k,v in plan.items():
+            if k.endswith('_json'):
+                if not isinstance(v,list) or not all(isinstance(z,dict) for z in v):
+                    raise ValueError(k)
+                v = compact(v)
+            row[k] = v
+        rows.append(row)
+    if len(rows)!=500 or len({a['case_id'] for a in rows})!=500:
+        raise ValueError('case coverage')
+    with (ROOT/'output.csv').open('w', newline='', encoding='utf8') as f:
+        writer = csv.DictWriter(f, fields, lineterminator='\n')
+        writer.writeheader()
+        writer.writerows(rows)
+    print(len(rows), 'plans written')
+
+
+if __name__ == '__main__':
+    run()
