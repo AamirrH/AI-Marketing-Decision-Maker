@@ -16,6 +16,26 @@ For validation and reports run
 The sample check compares placement amounts and available primary and secondary
 values against all 37 examples. It does not grade prose.
 
+## Optional OpenRouter run
+
+Create .env beside the repository README, one KEY=value per line. Use
+OPENROUTER_API_KEY, VLM_MODEL, LLM_MODEL and optionally EVALUATOR_MODEL
+(defaults to LLM_MODEL) and MAX_RETRIES (default 5, maximum 10).
+Process environment values override file entries. Requests are serial.
+MAX_CONCURRENT_REQUESTS does not enable parallelism. Only --openrouter
+loads these settings. Keep .env out of archives and Git.
+
+    python code/main.py --openrouter
+    python code/evaluation/main.py --openrouter
+
+These commands send data externally and can incur charges. Use a key with a
+spending limit. The first command runs all cases and overwrites output and
+traces. Run the second only after the first succeeds. Usage costs come from
+OpenRouter responses. Cached media is shared between providers. Interrupted
+runs can leave incomplete usage records. Rate limits and selected server
+errors retry with backoff, subject to the retry limit. No paid run was used
+to test this integration.
+
 ## Optional Gemini run
 
 Only run with permission to send campaign data and media to Google and pay for
