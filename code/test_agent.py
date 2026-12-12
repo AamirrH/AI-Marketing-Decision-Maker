@@ -153,6 +153,41 @@ class AgentTests(unittest.TestCase):
             self.assertTrue(trace['prose_fallback'])
             self.assertEqual(plan['allocations_json'],trace['actions'][0]['result']['allocations_json'])
 
+    def test_template_replays_all_worked_decisions(self):
+        from grounding import template
+        from verify import check
+        for r in self.requests:
+            with self.subTest(case=r['case_id']):
+                e = self.store.start(r)
+                replies = iter([dict(actions=[dict(tool='allocate',args={})]),
+                                None,dict(rationale='unusable')])
+                x,p,trace = run_agent(e,{},lambda ctx:next(replies))
+                self.assertTrue(trace['prose_fallback'])
+                self.assertFalse(trace['fallback'])
+                self.assertEqual([v['stage'] for v in trace['rounds']],
+                                 ['decision','explain','explain'])
+                locked = trace['actions'][0]['result']
+                for k in ('allocations_json','decision_metrics_json','unallocated_budget_usd'):
+                    self.assertEqual(p[k],locked[k])
+                for k,v in template(e,p).items():
+                    self.assertEqual(p[k],v)
+                self.assertFalse(check(e,x,p))
+                self.assertEqual(e,self.store.replay(r,e))
+
+    def test_investigation_keeps_audit_local(self):
+        from benchmark import scripted
+        def choose(ctx):
+            self.assertNotIn('history',ctx)
+            if not ctx['observations']:
+                return dict(investigate=True,actions=[dict(tool='get_ab_tests',args={})])
+            return scripted(ctx)
+        _,_,trace = run_agent(self.e,{},choose)
+        self.assertEqual(len(trace['rounds']),3)
+        raw = trace['actions'][0]['result']
+        view = trace['rounds'][1]['context']['observations']['1 get_ab_tests']
+        self.assertEqual(set(raw),set(view))
+        self.assertLess(len(json.dumps(view)),len(json.dumps(raw)))
+
     def test_feedback(self):
         for bad in [1,2]:
             actions = script(self.e,bad)

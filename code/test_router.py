@@ -52,3 +52,15 @@ class RouterTests(unittest.TestCase):
         for i, kind in [(1,'video_url'),(2,'image_url')]:
             part = json.loads(send.call_args_list[i].args[0].data)['messages'][1]['content'][1]
             self.assertEqual(part['type'],kind)
+
+    @patch.dict(router.config,dict(LLM_MODEL='test',OPENROUTER_API_KEY='placeholder',
+                                  pacer=router.BatchPacer(5,10,15)),clear=True)
+    @patch('urllib.request.urlopen')
+    def test_bounded_response(self,send):
+        send.return_value = io.BytesIO(json.dumps(dict(usage=dict(prompt_tokens=4,
+            completion_tokens=2,cost=0),choices=[dict(message=dict(content='invalid'))])).encode())
+        calls = []
+        self.assertIsNone(ask(calls,'explain','test',dict(output_token_limit=500),lambda x:None))
+        send.assert_called_once()
+        self.assertEqual(json.loads(send.call_args.args[0].data)['max_tokens'],500)
+        self.assertIn('invalid',calls[0])
