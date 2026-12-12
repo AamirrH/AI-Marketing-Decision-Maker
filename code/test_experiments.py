@@ -55,8 +55,7 @@ class ExperimentTests(unittest.TestCase):
         def choose(ctx):
             cid,test = next(iter(ctx['evidence']['tests'].items()))
             if 'bookings' not in ctx:
-                return dict(actions=[dict(tool='get_ab_tests',args={}),
-                    dict(tool='analyze_ab_test',args=dict(comparison_id=cid))])
+                return dict(actions=[dict(tool='allocate',args={})])
             arms = list(test['assignment'])
             return dict(tool='submit_plan',args=dict(rationale='Respect the secondary ceiling.',
                 evidence_refs_json=[dict(source_id=cid,detail='Assignment records')],
@@ -67,7 +66,7 @@ class ExperimentTests(unittest.TestCase):
         e['request'] = dict(e['request'],question='Analyze the completed comparison.')
         _,plan,trace = run_agent(e,{},choose)
         self.assertFalse(trace['fallback'])
-        self.assertIn('each visible experimental arm',trace['actions'][3]['error'])
+        self.assertIn('each visible experimental arm',trace['actions'][1]['error'])
         finding = plan['comparisons_json'][0]['finding']
         self.assertIn('12.0%',finding)
         self.assertIn('4.0%',finding)

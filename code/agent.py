@@ -43,7 +43,7 @@ varied and held_fixed lists and a decision_rule covering both metrics. Python ad
 recognized price and timing. Do not send new allocations."""
 
 
-def submit(t, x, locked, args, history):
+def submit(t, x, locked, args, context):
     fields = {'rationale','evidence_refs_json','creative_recommendations_json','comparisons_json'}
     require(set(args)==fields and isinstance(args['rationale'],str) and args['rationale'].strip(),
             'submit exactly the four narrative fields')
@@ -66,7 +66,8 @@ def submit(t, x, locked, args, history):
                  {b['comparison_id'] for d in t.rows for b in d['ab_tests']}) or
                 (a['status']=='proposed' and a['comparison_id'] is None and a['decision_rule']),
                 'invalid comparison')
-    require(numbers(args)<=numbers([t.r,locked]+[a.get('result') for a in history]),
+    require(numbers(args)<=numbers([locked,context['request'],context['brief'],context['evidence'],
+                                    context['observations'],context.get('test_terms')]),
             'unsupported numbers: calculate first')
     plan = {**locked, **ground(t.e,x,args,locked)}
     errors = check(t.e,x,plan)
@@ -237,7 +238,7 @@ def run_agent(e, cache, choose=None):
             history.append(event)
             try:
                 require(isinstance(args,dict),'expected explanation object')
-                plan = submit(t,x,locked,args,history[:-1])
+                plan = submit(t,x,locked,args,rounds[-1]['context'])
             except ERRORS as err:
                 event['error'] = state['correction'] = str(err)[:200]
                 continue
