@@ -1,0 +1,65 @@
+"""Render numerical performance statements from actual delivery records."""
+import re
+from copy import deepcopy
+from extract import unit
+from metrics import measure
+
+TOKEN = re.compile(r'\[\[(delivery_\d+)\]\]')
+NUMBER = re.compile(r'(?<![\w])\d')
+IDS = re.compile(r'\b(?:delivery|ad|scope|arm|ab-test|outcome-report|secondary-report)_\d+\b')
+
+
+def fact(e, x, d):
+    r = e['request']
+    m = measure(r,[d],unit(d,r,x))
+    scope = d['scope']
+    label = 'peer' if d['ad_source']=='peer' else ('eligible' if scope['eligible'] else 'ineligible')
+    p,s = m['primary'],m['secondary']
+    count = m['qualifying_outcomes']
+    result = 'unconfirmed' if count is None else str(count)
+    primary = f"{p['value']} {p['unit']}" if p['value'] is not None else p['status']
+    secondary = (f"{s['numerator']}/{s['denominator']} ({s['value']}%)"
+                 if s['status']=='confirmed' else s['status'])
+    text = (f"{scope['region']} ({label}, {d['scope_id']}, {d['ad_id']}, {d['delivery_id']}) "
+            f"spent USD {m['spend_usd']} with {result} {r['success_event']} outcomes, "
+            f"{p['name']} {primary} and {s['name']} {secondary}.")
+    return text, [d['scope_id'],d['delivery_id'],*m['source_ids']]
+
+
+def ground(e,x,args):
+    out = deepcopy(args)
+    rows = {d['delivery_id']:d for d in e['deliveries']}
+    refs = out['evidence_refs_json']
+    cited = {a['source_id'] for a in refs}
+    def render(text, source=None, comparison=None):
+        if not isinstance(text,str):
+            raise ValueError('expected prose')
+        pieces = []
+        for part in re.split(r'(?<=[.!?])\s+|\n+',text.strip()):
+            token = TOKEN.fullmatch(part.rstrip('.'))
+            if token:
+                d = rows[token[1]]
+                sentence, ids = fact(e,x,d)
+                if source and source not in ids:
+                    raise ValueError('citation belongs to another measurement')
+                if comparison and not any(t['comparison_id']==comparison for t in d['ab_tests']):
+                    raise ValueError('delivery outside comparison')
+                for key in ids:
+                    if key not in cited:
+                        refs.append(dict(source_id=key,detail='Source for '+d['delivery_id']))
+                        cited.add(key)
+                pieces.append(sentence)
+            else:
+                if '[[' in part or NUMBER.search(IDS.sub('',part)):
+                    raise ValueError('Use a standalone [[delivery_ID]] sentence for measured numbers')
+                pieces.append(part)
+        return ' '.join(pieces)
+    for ref in list(refs):
+        ref['detail'] = render(ref['detail'],source=ref['source_id'])
+    out['rationale'] = render(out['rationale'])
+    for a in out['comparisons_json']:
+        if a['status']=='analyzed':
+            a['finding'] = render(a['finding'],comparison=a['comparison_id'])
+    for a in out['creative_recommendations_json']:
+        a['reason'] = render(a['reason'])
+    return out

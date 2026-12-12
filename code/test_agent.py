@@ -50,6 +50,30 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(len(plan['decision_metrics_json']),len(all_rows))
         self.assertEqual(self.store.replay(self.requests[1],e),e)
 
+    def test_claim_binding(self):
+        from grounding import ground
+        from planning import rules
+        e = self.store.start(self.requests[1])
+        rows = e.fetch(include_ineligible=True)
+        d = next(d for d in rows if not d['scope']['eligible'] and d['scope']['region']=='Chicago'
+                 and any(v['count']==30 and v['stage']=='outcome' for v in d['outcome_reports']))
+        x = rules(e,[],None)
+        args = dict(rationale="Chicago's eligible audience received 30 confirmed requests.",
+                    evidence_refs_json=[],comparisons_json=[],creative_recommendations_json=[])
+        with self.assertRaises(ValueError):
+            ground(e,x,args)
+        args['rationale'] = '[['+d['delivery_id']+']]'
+        narrative = ground(e,x,args)
+        self.assertIn('Chicago (ineligible',narrative['rationale'])
+        self.assertIn('30 confirmed',narrative['rationale'])
+        ids = {a['source_id'] for a in narrative['evidence_refs_json']}
+        self.assertIn(d['scope_id'],ids)
+        self.assertIn(d['delivery_id'],ids)
+        args['evidence_refs_json'] = [dict(source_id=next(s['scope_id'] for s in e['scopes']
+            if s['eligible']),detail=args['rationale'])]
+        with self.assertRaises(ValueError):
+            ground(e,x,args)
+
     def test_feedback(self):
         for bad in [1,2]:
             actions = script(self.e,bad)

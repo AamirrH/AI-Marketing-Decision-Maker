@@ -11,6 +11,7 @@ sys.path.insert(0, str(HERE.parent))
 from evidence import ROOT, DATA, read, Store
 from media import ask, require, CACHE
 from verify import check
+from grounding import ground
 from main import compact
 
 TRACES = HERE.parent/'traces'
@@ -71,6 +72,13 @@ def evaluate(gemini):
             errors = check(e,trace['extraction'],plan)
             if store.replay(source[cid],e) != e:
                 errors.append('source mismatch')
+            if 'queries' in e and 'actions' in trace and not trace['fallback']:
+                try:
+                    narrative = ground(e,trace['extraction'],trace['actions'][-1]['action']['args'])
+                    if any(plan[k]!=v for k,v in narrative.items()):
+                        errors.append('grounding mismatch')
+                except (KeyError,TypeError,ValueError,IndexError):
+                    errors.append('invalid claim sources')
             if trace['calculations'] != plan:
                 errors.append('trace mismatch')
             for m in plan['decision_metrics_json']:
