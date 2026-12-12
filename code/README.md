@@ -236,25 +236,80 @@ runs can leave incomplete usage records. Rate limits and selected server
 errors retry with backoff, subject to the retry limit. No paid run was used
 to test this integration.
 
-## Optional Gemini run
+## Gemini pilot and resume
 
-Only run with permission to send campaign data and media to Google and pay for
-usage. Export the variables listed in code/.env.example in the process environment.
-No dotenv file is loaded. Choose a Gemini model supporting JSON output, and a
-native video and audio model for GEMINI_VIDEO_MODEL (defaults to GEMINI_MODEL).
-Supply blended USD rates per million tokens. The estimate uses those rates
-for all models and modalities. Tiered pricing may differ.
+Run from the repository root. The first command is an offline preview.
+The second sends campaign data to Google and uses the project quota.
 
-    python code/main.py --gemini
-    python code/evaluation/main.py --gemini
+    python code/live_samples.py --case case_14
+    python code/live_samples.py --gemini --case case_14
 
-The client sends original media as inline bytes, caches by SHA-256 in
-media_descriptions.json and reuses existing entries even across model changes.
-Use a fresh checkout for a cold run. Planning, explanations and the independent judge use JSON responses.
-Planner response retries follow the limits above. Repeated preprocessing
-failures stop the run. Model outputs may
-vary despite zero temperature. The bundled offline run uses no models.
-Live Gemini behavior and cost have not been verified.
+The sample summary and trace go under tmp/live-samples/<timestamp>/.
+The scored commands are python code/main.py --gemini and then
+python code/evaluation/main.py --gemini. These overwrite scored artifacts.
+Only the scored evaluator runs the independent post-run judge.
+
+With --gemini the client reads supported names from the root .env and
+applies process environment overrides. Keep the API key local.
+
+```dotenv
+MODEL_PROVIDER=gemini
+GEMINI_API_KEY=REPLACE_LOCALLY
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_VIDEO_MODEL=gemini-3.5-flash-lite
+GEMINI_EXPLANATION_MODEL=gemini-3.5-flash-lite
+GEMINI_EVALUATOR_MODEL=gemini-3.5-flash-lite
+GEMINI_RPM=12
+GEMINI_TPM=200000
+GEMINI_RPD=450
+GEMINI_INPUT_USD_PER_MILLION=0
+GEMINI_OUTPUT_USD_PER_MILLION=0
+```
+
+Confirm the project's actual billing tier and active limits in AI Studio.
+Without --allow-paid only gemini-3.5-flash-lite and gemini-3.8-flash with
+zero configured rates are accepted. This cannot detect a billing-enabled
+project. Zero rates affect estimates only. Never use them to infer free usage.
+The rates are shared across routes. Quotas are counted per model. The example
+assumes Flash-Lite is primary. Lower the primary limits if switching models.
+
+GEMINI_THINKING_LEVEL optionally selects minimal, low, medium or high on
+compatible models. Leave it unset for provider defaults. It overrides
+GEMINI_EXPLANATION_THINKING_BUDGET. For the optional last decision round
+set GEMINI_ESCALATION_MODEL=gemini-3.8-flash. This does not increase the
+three-round cap or bypass daily exhaustion. All nonprimary models use
+GEMINI_ESCALATION_RPM, GEMINI_ESCALATION_TPM and GEMINI_ESCALATION_RPD
+with defaults 4, 200000 and 18, respectively.
+
+### Local state and interruption
+
+Run one process at a time. tmp/gemini/usage.sqlite records attempts,
+cooldowns, status and reported token totals. It is shared across sample
+and scored commands. Calls outside this checkout are invisible. Starts are
+paced evenly, with rolling minute request and input-token limits. Before
+inference the ledger reserves the text byte length plus overhead and an
+estimate for each image or video. Provider counts replace the estimate
+after the response. These estimates cannot guarantee the remote quota.
+
+Transient 429 and selected 5xx responses retry up to three times with
+backoff, jitter and numeric retry hints. Daily exhaustion, a long cooldown
+or a terminal provider failure pauses execution. Rerun the same command
+after resolving the issue. Daily counters follow Pacific midnight.
+No background job or automatic billing upgrade is started.
+
+Local checkpoints under tmp/gemini preserve filtered model responses per
+exact request, including evaluator responses. Completed plans are checked
+against source replay and decision verification before reuse. Changed inputs,
+model configuration or code can invalidate a plan. An interrupted case can
+replay prior successful responses and continue. Media descriptions retain
+their own content-hash cache. Keep all local state private.
+
+model_calls and token totals include restored work for the logical run.
+new_model_calls and resumed_calls distinguish fresh responses from reused
+ones. HTTP retries are counted in the ledger. To deliberately request fresh
+planning and evaluation, set GEMINI_RUN_ID to a new nonsecret label. Use
+the same label for subsequent resumes. This preserves quota counters and
+existing media descriptions.
 
 ## Decision rules
 
