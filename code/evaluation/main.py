@@ -13,7 +13,7 @@ from media import ask, require, CACHE
 from verify import check
 from clearance import replay_clearance
 from requirements_check import omissions, validate_review
-from grounding import ground
+from grounding import ground, repair_prose
 from main import compact
 
 TRACES = HERE.parent/'traces'
@@ -82,7 +82,11 @@ def evaluate(gemini):
                     validate_review(e,plan,review)
                     if not all(v['complete'] for v in review['checks']):
                         errors.append('incomplete request')
-                    narrative = ground(e,trace['extraction'],trace['actions'][-1]['action']['args'],plan)
+                    event = trace['actions'][-1]
+                    args = event['action']['args']
+                    if event.get('prose_fallback'):
+                        args = repair_prose(args)
+                    narrative = ground(e,trace['extraction'],args,plan)
                     if any(plan[k]!=v for k,v in narrative.items()):
                         errors.append('grounding mismatch')
                 except (KeyError,TypeError,ValueError,IndexError):

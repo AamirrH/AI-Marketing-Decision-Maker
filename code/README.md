@@ -39,11 +39,15 @@ The quote check verifies presence, not interpretation. Explain other rules
 in the rationale and reflect their effect in the ranking. Semantic review
 remains necessary for omitted rules and incorrect interpretations.
 
-For measured numbers in model rationale, citation details, analyzed findings
-and creative reasons, supply a standalone [[delivery_ID]] sentence using a
-retrieved delivery ID. Python renders the figures and audience status from
-the reports, adds citations and rejects bare digits in these prose fields.
-The evaluator replays the rendering. This does not validate qualitative
+The model writes qualitative reasoning without placeholders. Python adds
+allocation figures and citations automatically. Cite a delivery as source_id
+to include its measured results and audience status. On the final submission
+attempt Python replaces missing or numeric rationale and citation text with
+deterministic prose. The original action stays in the trace. The evaluator
+replays this repair when the action carries prose_fallback. A recovered plan
+still needs valid citations, decision checks and independent coverage approval.
+In live sample summaries prose_fallback marks accepted repairs and fallback
+marks a conservative hold. This does not validate qualitative
 claims, spelled-out numbers or every structured test field.
 
 check_plan compares proposed splits to deterministic replay. submit_plan
