@@ -10,6 +10,20 @@ from media import ask
 
 
 class RouterTests(unittest.TestCase):
+    @patch('time.monotonic')
+    @patch('time.sleep')
+    def test_batches(self, sleep, clock):
+        now = [0]
+        clock.side_effect = lambda: now[0]
+        sleep.side_effect = lambda seconds: now.__setitem__(0, now[0]+seconds)
+        queue = router.BatchPacer(2, 10, 15)
+        for _ in range(4):
+            queue.wait()
+        self.assertEqual(list(queue.starts), [0,4,14,18])
+        queue.cooldown('25', 0)
+        queue.wait()
+        self.assertEqual(queue.starts[-1],43)
+
     @patch.dict(router.config, {}, clear=True)
     @patch.dict('os.environ', {'LLM_MODEL':'override'}, clear=True)
     @patch('router.ROOT')
@@ -30,7 +44,8 @@ class RouterTests(unittest.TestCase):
         for stage,ext in [('media','mp4'),('media','jpg'),('extract',None),('evaluate',None)]:
             media = next((DATA/'media').rglob('*.'+ext)) if ext else None
             ask(calls,stage,'test',{},lambda obj: None,media)
-        sleep.assert_called_once_with(4)
+        self.assertEqual(sleep.call_count,4)
+        self.assertEqual(router.config["pacer"].count,5)
         self.assertEqual([c['model'] for c in calls], ['video','video','override','judge'])
         self.assertNotIn('placeholder',json.dumps(calls))
         self.assertEqual(sum(c['cost'] for c in calls),0.004)

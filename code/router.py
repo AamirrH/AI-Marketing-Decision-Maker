@@ -1,4 +1,6 @@
 """OpenRouter chat completions. Load only explicitly supported settings."""
+from collections import deque
+from email.utils import parsedate_to_datetime
 import base64
 import json
 import mimetypes
@@ -9,8 +11,48 @@ import urllib.request
 from evidence import ROOT
 
 SETTINGS = {'OPENROUTER_API_KEY', 'VLM_MODEL', 'LLM_MODEL', 'EVALUATOR_MODEL',
-            'MAX_RETRIES', 'MAX_CONCURRENT_REQUESTS'}
+            'MAX_RETRIES', 'MAX_CONCURRENT_REQUESTS', 'BATCH_SIZE',
+            'BATCH_PAUSE_SECONDS', 'REQUESTS_PER_MINUTE'}
 config = {}
+
+
+class BatchPacer:
+    """One serial queue across models, stages and retries within this process."""
+
+    def __init__(self, size, pause, rpm):
+        self.size, self.pause, self.rpm = size, pause, rpm
+        self.starts = deque(maxlen=rpm)
+        self.count = 0
+        self.ready = 0
+
+    def wait(self):
+        now = time.monotonic()
+        deadline = max(now, self.ready)
+        if self.starts:
+            deadline = max(deadline, self.starts[-1] + 60 / self.rpm)
+        if len(self.starts) == self.rpm:
+            deadline = max(deadline, self.starts[0] + 60)
+        if self.count and self.count % self.size == 0:
+            deadline = max(deadline, now + self.pause)
+            print(f'OpenRouter batch {self.count // self.size} complete. '
+                  f'{self.count} attempts. Next batch in {deadline-now:.1f}s.', flush=True)
+        if deadline > now:
+            time.sleep(deadline-now)
+        self.starts.append(time.monotonic())
+        self.count += 1
+
+    def cooldown(self, header, retry):
+        seconds = 2 ** (retry + 1)
+        if header:
+            try:
+                delay = int(header) if header.isdigit() else (
+                    parsedate_to_datetime(header).timestamp() - time.time())
+                seconds = max(seconds, delay)
+            except (ValueError, TypeError, OverflowError):
+                pass
+        if seconds > 300:
+            raise SystemExit('OpenRouter requested a long cooldown. Retry later.')
+        self.ready = max(self.ready, time.monotonic() + seconds)
 
 
 def configure():
@@ -31,6 +73,14 @@ def configure():
     retries = values.get('MAX_RETRIES', '5')
     if not retries.isdigit() or not 0 <= int(retries) <= 10:
         raise SystemExit('MAX_RETRIES must be between 0 and 10')
+    for key, default in [('BATCH_SIZE',5), ('BATCH_PAUSE_SECONDS',10),
+                         ('REQUESTS_PER_MINUTE',15)]:
+        raw = values.get(key, str(default))
+        if not raw.isascii() or not raw.isdigit() or not 1 <= int(raw) <= 3600:
+            raise SystemExit(key+' must be an integer from 1 to 3600')
+        values[key] = int(raw)
+    values['pacer'] = BatchPacer(values['BATCH_SIZE'], values['BATCH_PAUSE_SECONDS'],
+                                 values['REQUESTS_PER_MINUTE'])
     config.clear()
     config.update(values)
 
@@ -56,6 +106,7 @@ def ask(calls, stage, prompt, data, validate, media):
             json.dumps(body).encode(), {'Content-Type':'application/json',
             'Authorization':'Bearer '+config['OPENROUTER_API_KEY']})
         for retry in range(retries+1):
+            config['pacer'].wait()
             try:
                 with urllib.request.urlopen(req,timeout=180) as response:
                     result = json.load(response)
@@ -64,11 +115,8 @@ def ask(calls, stage, prompt, data, validate, media):
                 if err.code not in (429,500,502,503,504) or retry == retries:
                     raise SystemExit(f'OpenRouter {stage} failed (HTTP {err.code}). Check model, quota and credits.') from None
                 wait = (err.headers or {}).get('Retry-After','')
-                seconds = int(wait) if wait.isdigit() else 2**(retry+1)
-                if seconds > 300:
-                    raise SystemExit('OpenRouter requested a long cooldown. Retry later.')
-                print(f'OpenRouter HTTP {err.code}, retrying in {seconds}s',flush=True)
-                time.sleep(seconds)
+                config['pacer'].cooldown(wait, retry)
+                print(f'OpenRouter HTTP {err.code}. Retry {retry+1}/{retries} queued.',flush=True)
         if 'error' in result:
             raise SystemExit('OpenRouter returned a provider error during '+stage)
         usage = result['usage']
