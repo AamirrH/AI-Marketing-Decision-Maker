@@ -19,7 +19,7 @@ Default is objective order. Optional ranked_options is an ordered list of {scope
 to fund exclusively. Use [] to hold. constraints is a list of objects with exact source
 sentence quote plus kind: minimum(value), shared_cap(value,ad_ids), exclude(id),
 unit_value(id,value), block(indivisible booking). Use calculate and justify any other rule.
-check_plan(allocations) checks an allocations_json list against the latest allocation.
+check_plan(allocations, constraints?, ranked_options?) returns violations for a proposed allocations_json list. With no new rules checks against the latest allocation.
 submit_plan(rationale,evidence_refs_json,creative_recommendations_json,comparisons_json)
 uses the last allocation automatically. Last three fields are arrays of objects.
 Cite records with source_id and detail. Creative entries need ad_variant_id,element,
@@ -77,12 +77,23 @@ def run_agent(e, cache, choose=None):
         event = dict(action=action)
         try:
             if name=='allocate':
+                locked = None
                 x, locked = allocate(t,**args)
                 result = locked
             elif name=='check_plan':
-                require(locked is not None,'allocate first')
-                require(args['allocations']==locked['allocations_json'],'split differs from allocation')
-                result = dict(valid=True)
+                proposed = args['allocations']
+                require(isinstance(proposed,list),'allocation array required')
+                if locked is None or 'constraints' in args or 'ranked_options' in args:
+                    ruleset, base = allocate(t,args.get('constraints'),args.get('ranked_options'))
+                else:
+                    ruleset, base = x, locked
+                draft = dict(base, allocations_json=proposed, evidence_refs_json=[],
+                             comparisons_json=[],creative_recommendations_json=[])
+                try:
+                    errors = check(e,ruleset,draft)
+                except StopIteration:
+                    errors = ['unknown client placement']
+                result = dict(valid=not errors, violations=errors, expected=base['allocations_json'])
             elif name=='submit_plan':
                 require(locked is not None,'allocate first')
                 plan = submit(t,x,locked,args,history)

@@ -40,6 +40,14 @@ class AgentTests(unittest.TestCase):
             if bad==2:
                 self.assertEqual(plan['allocations_json'],[])
 
+    def test_candidate_check(self):
+        actions = iter([dict(tool='get_evidence',args={}),
+                        dict(tool='check_plan',args=dict(allocations=[])),*script(self.e)])
+        _,_,trace = run_agent(self.e,{},lambda ctx:next(actions))
+        result = trace['actions'][1]['result']
+        self.assertFalse(result['valid'])
+        self.assertIn('budget',result['violations'])
+
     def test_boundaries(self):
         _,_,trace = run_agent(self.e,{},lambda ctx:dict(tool='get_evidence',args={'as_of':'future'}))
         self.assertEqual(len(trace['actions']),12)
