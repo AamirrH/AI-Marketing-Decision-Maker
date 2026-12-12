@@ -38,6 +38,7 @@ class Tools:
 
     def read(self, name, args):
         result = {
+            'get_ab_tests': self.tests,
             'get_scopes': self.scopes, 'get_ads': self.ads,
             'get_evidence': self.evidence, 'get_peer_evidence': self.peers,
             'get_media': self.media, 'inspect_media': self.inspect,
@@ -49,6 +50,23 @@ class Tools:
         if hasattr(self.e,'fetch'):
             return self.e.fetch(scopes_only=True)
         return self.e['scopes']
+
+    def tests(self, comparison_id=None):
+        require(comparison_id is None or isinstance(comparison_id,str),'comparison_id')
+        rows = self.e.fetch(include_ineligible=True,experiments=True,comparison_id=comparison_id) \
+            if hasattr(self.e,'fetch') else self.rows
+        tests = {}
+        for d in rows:
+            if d['ad_source']!='campaign':
+                continue
+            for t in d['ab_tests']:
+                cid = t['comparison_id']
+                if comparison_id is not None and comparison_id!=cid:
+                    continue
+                tests.setdefault(cid,[]).append(dict(**t,ad_id=d['ad_id'],scope_id=d['scope_id'],
+                    scope_eligible=bool(d['scope']['eligible'])))
+        require(comparison_id is None or comparison_id in tests,'unknown or unavailable comparison')
+        return tests
 
     def peers(self):
         if hasattr(self.e,'fetch'):

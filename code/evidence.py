@@ -73,10 +73,12 @@ class Snapshot(dict):
         self.loaded = {}
 
     def fetch(self, scope_ids=None, delivery_ids=None, include_ineligible=False,
-              peer=False, scopes_only=False):
+              peer=False, scopes_only=False, experiments=False, comparison_id=None):
         r = self['request']
         q = dict(scope_ids=scope_ids, delivery_ids=delivery_ids,
                  include_ineligible=include_ineligible,peer=peer,scopes_only=scopes_only)
+        if experiments:
+            q.update(experiments=True,comparison_id=comparison_id)
         if scopes_only:
             self['scopes'] = self.store.query('select * from case_scopes where case_id=?',r['case_id'])
             self['queries'].append(q)
@@ -92,6 +94,9 @@ class Snapshot(dict):
             args.append(r['case_id'])
             if not include_ineligible:
                 sql += ' and s.eligible=1'
+        if experiments:
+            sql += """ and d.delivery_id in (select t.delivery_id from ab_tests t where t.reported_on<=? and (? is null or t.comparison_id=?))"""
+            args.extend([r['as_of'],comparison_id,comparison_id])
         for key, ids in [('scope_id',scope_ids),('delivery_id',delivery_ids)]:
             if ids is not None:
                 if not isinstance(ids,list) or not all(isinstance(v,str) for v in ids):
