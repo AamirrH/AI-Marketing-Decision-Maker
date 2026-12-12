@@ -115,3 +115,17 @@ class QuotaTests(unittest.TestCase):
         with patch('gemini_quota.urlopen') as send,self.assertRaises(Paused):
             Ledger(self.path).send(None,'example','media',10,(12,100,1))
         send.assert_not_called()
+
+    @patch.dict('os.environ',{'GEMINI_MODEL':'gemini-stale'},clear=True)
+    def test_guard_identifies_only_explicit_settings(self):
+        import gemini
+        with self.assertRaises(SystemExit) as error:
+            gemini.Gemini(dict(GEMINI_MODEL='gemini-stale',GEMINI_API_KEY='sensitive',
+                GEMINI_OUTPUT_USD_PER_MILLION='2',GEMINI_VIDEO_MODEL='gemini-old'),False,'samples')
+        message = str(error.exception)
+        self.assertIn('GEMINI_MODEL (process environment',message)
+        self.assertIn('GEMINI_OUTPUT_USD_PER_MILLION (root .env)',message)
+        self.assertIn('GEMINI_VIDEO_MODEL (root .env)',message)
+        self.assertNotIn('GEMINI_EVALUATOR_MODEL',message)
+        self.assertNotIn('gemini-stale',message)
+        self.assertNotIn('sensitive',message)

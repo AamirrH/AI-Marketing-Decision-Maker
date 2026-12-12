@@ -73,8 +73,25 @@ class Gemini:
                 self.limits[model] = limits
         except ValueError:
             raise SystemExit('Invalid Gemini limits or token rates') from None
-        if not allow_paid and (any(self.rates) or set(self.models.values())-{DEFAULT,'gemini-3.8-flash'}):
-            raise SystemExit('Unverified model or nonzero price. Check billing before using --allow-paid.')
+        if not allow_paid:
+            problems = {}
+            for route,model in self.models.items():
+                if model not in (DEFAULT,'gemini-3.8-flash'):
+                    name = 'GEMINI_'+route
+                    if not values.get(name):
+                        name = 'GEMINI_MODEL'
+                    problems[name] = 'model outside the local free-tier list'
+            for direction,price in zip(('INPUT','OUTPUT'),self.rates):
+                if price:
+                    problems['GEMINI_'+direction+'_USD_PER_MILLION'] = 'nonzero rate'
+            if problems:
+                lines = ['Gemini configuration blocked locally. No request sent.']
+                for name,reason in problems.items():
+                    source = 'process environment overrides root .env' if os.getenv(name) else 'root .env'
+                    lines.append(f'- {name} ({source}): {reason}')
+                lines.append('Check AI Studio billing. Free pilot model: '+DEFAULT+
+                             '. Zero rates only describe an already free project.')
+                raise SystemExit(chr(10).join(lines))
         self.ledger = Ledger(BASE/'usage.sqlite')
         self.namespace = (group,values.get('GEMINI_RUN_ID','default'))
         self.hits = 0

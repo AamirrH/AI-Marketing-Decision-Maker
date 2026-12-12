@@ -108,7 +108,14 @@ if __name__=='__main__':
     providers.add_argument('--bedrock',action='store_true',help='use Amazon Bedrock')
     providers.add_argument('--openrouter',action='store_true',help='enable live requests')
     parser.add_argument('--allow-paid',action='store_true',help='opt into potentially paid inference')
+    parser.add_argument('--check-config',action='store_true',help='validate Gemini locally without inference')
     args = parser.parse_args()
+    if args.check_config:
+        if not args.gemini or args.allow_paid:
+            parser.error('use --gemini --check-config without --allow-paid')
+        gemini.configure(False,'samples')
+        print('Local Gemini settings accepted. No request sent. Account billing and key validity unverified.')
+        raise SystemExit(0)
     rows = read('sample_marketing_requests')
     selected = rows if args.all else [r for r in rows if r['case_id']==(args.case or rows[0]['case_id'])]
     if not selected:
