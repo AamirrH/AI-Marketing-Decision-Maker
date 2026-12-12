@@ -49,7 +49,7 @@ def rules(e, constraints, ranking):
 
 
 def allocate(tools, constraints=None, ranked_options=None):
-    require(all(d['delivery_id'] in tools.seen for d in tools.rows if d['ad_source']=='campaign'),
-            'retrieve all client evidence before allocating')
+    tools.evidence()
     x = rules(tools.e, constraints or [], ranked_options)
+    x['eligible_only'] = True
     return x, decide(tools.e,x)

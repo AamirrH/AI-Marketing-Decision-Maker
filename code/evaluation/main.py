@@ -69,7 +69,7 @@ def evaluate(gemini):
                 else:
                     plan[key] = float(v) if key=='unallocated_budget_usd' else v
             errors = check(e,trace['extraction'],plan)
-            if store.collect(source[cid]) != e:
+            if store.replay(source[cid],e) != e:
                 errors.append('source mismatch')
             if trace['calculations'] != plan:
                 errors.append('trace mismatch')

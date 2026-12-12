@@ -27,7 +27,9 @@ def run(gemini=False):
     (traces/'media.json').write_text(compact(media_calls), encoding='utf8')
     rows = []
     for r in requests:
-        e = store.collect(r)
+        e = store.start(r)
+        if not gemini:
+            e.fetch()
         if gemini:
             x, plan, details = run_agent(e, cache)
         else:

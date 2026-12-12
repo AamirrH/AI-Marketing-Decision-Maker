@@ -43,13 +43,22 @@ class Tools:
         return result
 
     def scopes(self):
+        if hasattr(self.e,'fetch'):
+            return self.e.fetch(scopes_only=True)
         return self.e['scopes']
 
     def peers(self):
+        if hasattr(self.e,'fetch'):
+            return self.e.fetch(peer=True)
         return [d for d in self.rows if d['ad_source']=='peer']
 
-    def evidence(self, scope_ids=None, delivery_ids=None):
-        rows = [d for d in self.rows if d['ad_source']=='campaign']
+    def evidence(self, scope_ids=None, delivery_ids=None, include_ineligible=False):
+        require(type(include_ineligible) is bool,'include_ineligible')
+        if hasattr(self.e,'fetch'):
+            rows = self.e.fetch(scope_ids,delivery_ids,include_ineligible)
+            self.seen.update(d['delivery_id'] for d in rows)
+            return rows
+        rows = [d for d in self.rows if d['ad_source']=='campaign' and (include_ineligible or d['scope']['eligible'])]
         for key, ids in [('scope_id',scope_ids),('delivery_id',delivery_ids)]:
             if ids is not None:
                 require(isinstance(ids,list) and set(ids)<={d[key] for d in rows},key)
@@ -80,7 +89,7 @@ class Tools:
         return results
 
     def metrics(self, delivery_ids):
-        rows = self.evidence(delivery_ids=delivery_ids)
+        rows = self.evidence(delivery_ids=delivery_ids,include_ineligible=True)
         require(rows and len(rows)==len(delivery_ids),'unique deliveries required')
         require(len({(d['ad_id'],d['scope_id']) for d in rows})==1,'one placement per call')
         return measure(self.r,rows,float(self.r['outcome_value_usd'] or 0) or None)

@@ -13,7 +13,10 @@ def decide(e, x):
     candidates, metrics, allocations = [], [], []
     ranking = x.get('ranked_options')
     block = x['block'] if 'block' in x else any(t in r['question'].lower() for t in ('no partial blocks', 'full-budget alternatives'))
-    for (sid, aid), ds in placements(e).items():
+    pool = e
+    if x.get('eligible_only'):
+        pool = dict(e, deliveries=[d for d in e['deliveries'] if d['scope']['eligible']])
+    for (sid, aid), ds in placements(pool).items():
         d = ds[0]
         limit = active(d, r)
         cap = limit.get('max_spend_usd')
