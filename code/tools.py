@@ -5,6 +5,7 @@ import operator
 from evidence import DATA
 from media import ask, require
 from metrics import measure, placements
+from experiments import analyze, experiments
 from extract import active
 from planning import rules
 from allocate import decide
@@ -38,7 +39,7 @@ class Tools:
 
     def read(self, name, args):
         result = {
-            'get_ab_tests': self.tests,
+            'get_ab_tests': self.tests, 'analyze_ab_test': self.analyze_test,
             'get_scopes': self.scopes, 'get_ads': self.ads,
             'get_evidence': self.evidence, 'get_peer_evidence': self.peers,
             'get_media': self.media, 'inspect_media': self.inspect,
@@ -67,6 +68,12 @@ class Tools:
                     scope_eligible=bool(d['scope']['eligible'])))
         require(comparison_id is None or comparison_id in tests,'unknown or unavailable comparison')
         return tests
+
+    def analyze_test(self, comparison_id, constraints=None):
+        require(isinstance(comparison_id,str),'comparison_id')
+        self.tests(comparison_id)
+        return analyze(self.r,comparison_id,experiments(self.rows)[comparison_id],
+                       rules(self.e,constraints or [],None))
 
     def peers(self):
         if hasattr(self.e,'fetch'):
