@@ -9,6 +9,7 @@ def decide(e, x):
     remaining = min(funds, x['brief_budget'] if x['brief_budget'] is not None else funds)
     caps = {s['scope_id']: s['max_spend_usd'] if s['max_spend_usd'] is not None else funds
             for s in e['scopes']}
+    shared = x['shared_cap'] if x['shared_cap'] is not None else funds
     candidates, metrics, allocations = [], [], []
     block = any(t in r['question'].lower() for t in ('no partial blocks', 'full-budget alternatives'))
     for (sid, aid), ds in placements(e).items():
@@ -23,7 +24,7 @@ def decide(e, x):
         if block and n and spend and r['objective'] == 'max_confirmed_outcomes':
             p.update(value=floor(cap*n/spend), status='projected')
         if (not d['scope']['eligible'] or sid in x['excluded'] or aid in x['excluded']
-                or not m['secondary']['meets_limit'] or not n or not spend
+                or not m['secondary']['meets_limit'] or not n or n < x['minimum'] or not spend
                 or not p['value'] or p['value'] < 0 or limit.get('remaining_capacity') == 0):
             continue
         if block and (not limit or cap > min(remaining, caps[sid])):
@@ -35,11 +36,13 @@ def decide(e, x):
             score = floor(min(remaining, cap, caps[sid])*score)
         candidates.append((-score, sid, aid, cap))
     for _, sid, aid, cap in sorted(candidates):
-        amount = min(remaining, caps[sid], cap)
+        amount = min(remaining, caps[sid], cap, shared if aid in x['shared_ads'] else funds)
         if amount > 0:
             allocations.append(dict(ad_variant_id=aid, scope=dict(scope_id=sid), allocation_usd=amount))
             remaining = round(remaining - amount, 2)
             caps[sid] -= amount
+            if aid in x['shared_ads']:
+                shared -= amount
             if block:
                 break
     return dict(allocations_json=allocations, decision_metrics_json=metrics,
