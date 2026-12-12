@@ -119,6 +119,25 @@ class AgentTests(unittest.TestCase):
         self.assertIn('Revisit after updated evidence.',plan['rationale'])
         self.assertIn('delivery_227',{v['source_id'] for v in plan['evidence_refs_json']})
 
+    def test_prose_recovery(self):
+        for accepted in (True,False):
+            e = self.store.start(self.requests[1])
+            actions = list(script(e))
+            draft = actions[-1]['args']
+            draft['rationale'] = 'Invented 999999 outcomes.'
+            draft['evidence_refs_json'][0]['detail'] = 'Invented 888888 outcomes.'
+            actions = iter(actions + [actions[-1]])
+            audit = dict(checks=[dict(complete=accepted,reason='coverage')])
+            with patch('agent.review',return_value=audit) as review:
+                _,plan,trace = run_agent(e,{},lambda ctx:next(actions))
+                review.assert_called_once()
+            self.assertTrue(trace['actions'][-1]['prose_fallback'])
+            self.assertEqual(trace['fallback'],not accepted)
+            self.assertNotIn('Invented',json.dumps(plan))
+            locked = trace['actions'][1]['result']['allocations_json']
+            self.assertTrue(locked)
+            self.assertEqual(plan['allocations_json'],locked if accepted else [])
+
     def test_feedback(self):
         for bad in [1,2]:
             actions = script(self.e,bad)

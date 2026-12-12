@@ -64,7 +64,7 @@ def run(store, requests, live, allow_paid=False):
                 mismatches.append(key)
         row = dict(case_id=cid,allocation_match=matches,metric_differences=mismatches,
                    omitted_metrics=missing,fallback=trace['fallback'],verification_errors=errors,
-                   model_calls=len(trace['calls']))
+                   prose_fallback=trace.get('prose_fallback',False),model_calls=len(trace['calls']))
         summary.append(row)
         save(folder/'summary.json',summary)
         print(row,flush=True)

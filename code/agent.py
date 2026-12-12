@@ -5,7 +5,7 @@ from allocate import decide
 from tools import Tools
 from verify import check, sources
 from judge import numbers
-from grounding import ground
+from grounding import ground, repair_prose
 from requirements_check import omissions, review
 
 PROMPT = """Investigate the request. Return ONE JSON action {"tool":"name","args":{}}.
@@ -142,6 +142,11 @@ def run_agent(e, cache, choose=None):
                 result = dict(valid=not errors, violations=errors, expected=base['allocations_json'])
             elif name=='submit_plan':
                 require(locked is not None,'allocate first')
+                if failures or step == 11:
+                    repaired = repair_prose(args)
+                    if repaired != args:
+                        event['prose_fallback'] = True
+                        args = repaired
                 plan = submit(t,x,locked,args,history)
                 audit = review(t,x,plan)
                 event['coverage'] = audit
@@ -150,7 +155,8 @@ def run_agent(e, cache, choose=None):
                 require(not missing, 'missing requirements: '+' | '.join(missing))
                 event['result'] = 'accepted'
                 history.append(event)
-                return x,plan,dict(actions=history,calls=calls,fallback=False)
+                return x,plan,dict(actions=history,calls=calls,fallback=False,
+                                   prose_fallback=event.get('prose_fallback',False))
             else:
                 result = t.read(name,args)
             event['result'] = result

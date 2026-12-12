@@ -66,6 +66,24 @@ def rollout(e, locked):
     return ' '.join(lines), sorted(ids)
 
 
+def repair_prose(args):
+    """Replace unusable prose only. Leave IDs and structured decisions for validation."""
+    def invalid(text):
+        return (not isinstance(text,str) or not text.strip() or '[[' in text
+                or NUMBER.search(IDS.sub('',text)))
+
+    draft = dict(args)
+    if invalid(args.get('rationale')):
+        draft['rationale'] = ('Reassess when confirmed results, eligibility or available '
+                              'capacity change the ranking or the secondary limit check.')
+    refs = args.get('evidence_refs_json')
+    if isinstance(refs,list):
+        draft['evidence_refs_json'] = [
+            dict(ref,detail='Supporting record for the decision')
+            if isinstance(ref,dict) and invalid(ref.get('detail')) else ref for ref in refs]
+    return draft
+
+
 def ground(e,x,args,locked=None):
     out = deepcopy(args)
     rows = {d['delivery_id']:d for d in e['deliveries']}
@@ -91,7 +109,7 @@ def ground(e,x,args,locked=None):
                 pieces.append(sentence)
             else:
                 if '[[' in part or NUMBER.search(IDS.sub('',part)):
-                    raise ValueError('Use a standalone [[delivery_ID]] sentence for measured numbers')
+                    raise ValueError('Use qualitative prose only. Cite the delivery via source_id.')
                 pieces.append(part)
         return ' '.join(pieces)
     for ref in list(refs):
