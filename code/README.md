@@ -20,18 +20,31 @@ values against all 37 examples. It does not grade prose.
 
 Both model flags run agent.py. The offline command retains the deterministic
 baseline for regression checks. Each model conversation begins with one
-request and brief. The runner preloads a case-local evidence snapshot. Only
-requested tool results enter the conversation. A JSON action selects one
+request and brief. The runner starts with the request and brief. get_scopes returns metadata,
+including excluded audiences. get_evidence filters by eligibility, campaign,
+case and cutoff before querying reports. Pass include_ineligible=true and
+specific scope_ids to investigate excluded audiences. Peer evidence requires
+its own tool. Traces record queries for replay. Only requested tool results
+enter the conversation. A JSON action selects one
 operation per turn. The budget of 12 actions includes submission. Provider
 retries and secondary media calls can increase the actual HTTP count.
 
-Tools bind the cutoff, scope and ad catalog. Read all client evidence before
-allocation so rejected options remain visible. Use the calculator for unusual
+Tools bind the cutoff, scope and ad catalog. compare_candidates(scope_ids, constraints) retrieves selected eligible scopes
+and previews metrics, source IDs, spending and rejection reasons in one call.
+Allocation independently loads all eligible placements. Audit rows never
+enter the funding pool. Use the calculator for unusual
 arithmetic. The allocator accepts optional ranked placements and quoted
 minimums, exclusions, unit values, indivisible bookings and one shared cap.
 The quote check verifies presence, not interpretation. Explain other rules
 in the rationale and reflect their effect in the ranking. Semantic review
 remains necessary for omitted rules and incorrect interpretations.
+
+For measured numbers in model rationale, citation details, analyzed findings
+and creative reasons, supply a standalone [[delivery_ID]] sentence using a
+retrieved delivery ID. Python renders the figures and audience status from
+the reports, adds citations and rejects bare digits in these prose fields.
+The evaluator replays the rendering. This does not validate qualitative
+claims, spelled-out numbers or every structured test field.
 
 check_plan compares proposed splits to deterministic replay. submit_plan
 only accepts narrative fields and citations. Python supplies the monetary
