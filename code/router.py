@@ -126,9 +126,19 @@ def ask(calls, stage, prompt, data, validate, media):
         record = dict(provider='OpenRouter',model=model,stage=stage,
                       input=usage['prompt_tokens'],output=usage['completion_tokens'],
                       cost=float(usage['cost']))
+        choice = (result.get('choices') or [{}])[0] or {}
+        content = (choice.get('message') or {}).get('content')
+        record.update(finish_reason=choice.get('finish_reason'),
+                      native_finish_reason=choice.get('native_finish_reason'),
+                      reasoning_tokens=(usage.get('completion_tokens_details') or {}).get('reasoning_tokens'),
+                      output_limit=body.get('max_tokens'),
+                      empty_content=not isinstance(content,str) or not content.strip())
         calls.append(record)
         try:
-            obj = json.loads(result['choices'][0]['message']['content'])
+            if record['empty_content']:
+                record['invalid'] = 'EmptyContent'
+                continue
+            obj = json.loads(content)
             validate(obj)
             return obj
         except (ValueError,TypeError,KeyError,IndexError,AttributeError) as err:

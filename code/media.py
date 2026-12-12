@@ -42,9 +42,19 @@ def ask(calls, stage, prompt, data, validate, media=None):
         o = usage['totalTokenCount']-i
         record = dict(provider='Google',model=model,stage=stage,input=i,output=o,
                       cost=(rates[0]*i+rates[1]*o)/1e6)
+        candidate = (result.get('candidates') or [{}])[0] or {}
+        texts = [p['text'] for p in (candidate.get('content') or {}).get('parts',[])
+                 if not p.get('thought') and isinstance(p.get('text'),str)]
+        record.update(finish_reason=candidate.get('finishReason'),
+                      reasoning_tokens=usage.get('thoughtsTokenCount'),
+                      output_limit=body['generationConfig'].get('maxOutputTokens'),
+                      empty_content=not ''.join(texts).strip())
         calls.append(record)
         try:
-            obj = json.loads(result['candidates'][0]['content']['parts'][-1]['text'])
+            if record['empty_content']:
+                record['invalid'] = 'EmptyContent'
+                continue
+            obj = json.loads(''.join(texts))
             validate(obj)
             return obj
         except (ValueError, TypeError, IndexError, KeyError, AttributeError) as error:

@@ -64,3 +64,22 @@ class RouterTests(unittest.TestCase):
         send.assert_called_once()
         self.assertEqual(json.loads(send.call_args.args[0].data)['max_tokens'],500)
         self.assertIn('invalid',calls[0])
+
+    @patch.dict(router.config,dict(LLM_MODEL='test',OPENROUTER_API_KEY='placeholder',
+                                  pacer=router.BatchPacer(5,10,15)),clear=True)
+    @patch('urllib.request.urlopen')
+    def test_reasoning_exhaustion(self,send):
+        from live_samples import usage
+        send.return_value = io.BytesIO(json.dumps(dict(usage=dict(prompt_tokens=4,
+            completion_tokens=2048,completion_tokens_details=dict(reasoning_tokens=2048),cost=0),
+            choices=[dict(finish_reason='length',native_finish_reason='MAX_TOKENS',
+                          message=dict(content=None,reasoning='private'))])).encode())
+        calls = []
+        self.assertIsNone(ask(calls,'explain','test',dict(output_token_limit=2048),lambda x:None))
+        report = usage(dict(calls=calls,planning_token_budget=16000,rounds=[]))
+        self.assertEqual(report['total_tokens'],2052)
+        event = report['explanations'][0]
+        self.assertEqual(event['finish_reason'],'length')
+        self.assertEqual(event['reasoning_tokens'],2048)
+        self.assertEqual(event['invalid'],'EmptyContent')
+        self.assertNotIn('private',json.dumps(calls))

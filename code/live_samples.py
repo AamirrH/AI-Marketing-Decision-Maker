@@ -22,7 +22,10 @@ def save(path, obj):
 def usage(trace):
     calls = trace['calls']
     tokens = {k:sum(c[k] for c in calls) for k in ('input','output')}
-    return dict(model_calls=len(calls),input_tokens=tokens['input'],output_tokens=tokens['output'],
+    explanations = [{k:c.get(k) for k in ('model','finish_reason','native_finish_reason',
+                    'reasoning_tokens','output','output_limit','empty_content','invalid')}
+                    for c in calls if c.get('stage')=='explain']
+    return dict(explanations=explanations,model_calls=len(calls),input_tokens=tokens['input'],output_tokens=tokens['output'],
                 total_tokens=sum(tokens.values()),planning_token_budget=trace['planning_token_budget'],
                 skipped_rounds=[v['stage'] for v in trace['rounds'] if v.get('skipped')])
 
