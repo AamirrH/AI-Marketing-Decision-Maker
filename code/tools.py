@@ -1,5 +1,6 @@
 """Case-local tool boundary. No model-supplied SQL, paths or cutoff."""
 import ast
+from clearance import resolve, required, apply
 import math
 import operator
 from evidence import DATA
@@ -36,13 +37,14 @@ class Tools:
         self.r = evidence['request']
         self.rows = evidence['deliveries']
         self.seen = set()
+        self.reviews = {}
 
     def read(self, name, args):
         result = {
             'get_ab_tests': self.tests, 'analyze_ab_test': self.analyze_test,
             'get_scopes': self.scopes, 'get_ads': self.ads,
             'get_evidence': self.evidence, 'get_peer_evidence': self.peers,
-            'get_media': self.media, 'inspect_media': self.inspect,
+            'review_creative': self.review_creative, 'get_media': self.media, 'inspect_media': self.inspect,
             'compare_candidates': self.compare, 'compute_metrics': self.metrics, 'calculate': calculate
         }[name](**args)
         return result
@@ -116,10 +118,20 @@ class Tools:
                              dict(question=question),validate,path)
         return results
 
+    def review_creative(self, delivery_ids):
+        rows = self.evidence(delivery_ids=delivery_ids)
+        require(rows and all(required(d,self.r) for d in rows),'select gated deliveries')
+        for d in rows:
+            key = d['delivery_id']
+            if key not in self.reviews:
+                self.reviews[key] = resolve(d,self.r,self.cache,self.calls)
+        return {key:self.reviews[key] for key in delivery_ids}
+
     def compare(self, scope_ids=None, constraints=None):
         rows = self.evidence(scope_ids=scope_ids)
         subset = dict(self.e, deliveries=rows)
         x = rules(subset,constraints or [],None)
+        apply(x,self.reviews)
         plan = decide(subset,x)
         funded = {(a['scope']['scope_id'],a['ad_variant_id']):a['allocation_usd']
                   for a in plan['allocations_json']}
@@ -132,6 +144,8 @@ class Tools:
             limit = active(d,self.r)
             s,p = m['secondary'],m['primary']
             reasons = []
+            if any(v['delivery_id'] in x['manual'] and v['delivery_id'] not in x['cleared'] for v in ds):
+                reasons.append('creative clearance required')
             if s['status']!='confirmed':
                 reasons.append('secondary '+s['status'])
             elif not s['meets_limit']:

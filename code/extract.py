@@ -39,11 +39,8 @@ def safeguards(r):
 def extract(e):
     r = e['request']
     q = r['question']
-    manual = []
-    for d in e['deliveries']:
-        reason = active(d,r).get('reason','')
-        if re.search(r'trafficking handoff|video clearance|placement sign-off|artwork|pickup card|served cup|one image|swipe inventory|silent graphic|talent window|consideration page|direct-booking|cleared render|caption-only|participating shops can|provider-monitoring',reason,re.I):
-            manual.append(d['delivery_id'])
+    from clearance import required
+    manual = [d['delivery_id'] for d in e['deliveries'] if required(d,r)]
     return dict(manual=manual, cleared=[], **safeguards(r), excluded=[], counting_rule=r['success_event'],
                 forecast=bool(re.search('forecast|project whole|round down|rounding down', q, re.I)),
                 test=bool(re.search('experiment|propose|test next|price the test|test slot|recommend a comparison|how would you test|test the|follow-up|per.arm', q, re.I)),

@@ -1,5 +1,6 @@
 """Translate evidence-backed tool arguments into allocator inputs."""
 import math
+from clearance import required, apply
 import re
 from allocate import decide
 from extract import active, number, safeguards, signed_terms
@@ -15,7 +16,7 @@ def rules(e, constraints, ranking):
         pairs = [(v['scope_id'],v['ad_id']) for v in ranking]
         require(len(set(pairs))==len(pairs) and set(pairs)<=options.keys(),'invalid ranking')
     x = dict(**safeguards(r), excluded=[],
-             manual=[], cleared=[], ranked_options=ranking, constraints=constraints,
+             manual=[d['delivery_id'] for d in e['deliveries'] if required(d,r)], cleared=[], ranked_options=ranking, constraints=constraints,
              brief_budget=number(r'Total budget.*?USD ([\d,]+)', e['brief']))
     texts = [r['question'],e['brief']]
     texts.extend(active(d,r).get('reason','') for d in e['deliveries'] if d['ad_source']=='campaign')
@@ -57,5 +58,6 @@ def rules(e, constraints, ranking):
 def allocate(tools, constraints=None, ranked_options=None):
     tools.evidence()
     x = rules(tools.e, constraints or [], ranked_options)
+    apply(x,tools.reviews)
     x['eligible_only'] = True
     return x, decide(tools.e,x)

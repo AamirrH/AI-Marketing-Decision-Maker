@@ -2,6 +2,7 @@ import re
 from collections import Counter
 from extract import active, safeguards
 from allocate import decide
+from clearance import required, material
 from experiments import experiments
 from feasibility import validate_test
 
@@ -32,6 +33,13 @@ def check(e, x, plan):
         d = next(d for d in e['deliveries'] if d['scope_id']==sid and d['ad_id']==aid)
         m = next(m for m in plan['decision_metrics_json'] if m['scope']==a['scope']
                  and m['ad_variant_id']==aid)
+        for row in e['deliveries']:
+            if (row['scope_id'],row['ad_id'])!=(sid,aid) or not required(row,r):
+                continue
+            review = x.get('reviews',{}).get(row['delivery_id'],{})
+            if (review.get('approved') is not True or not review.get('evidence')
+                    or review.get('source')!=material(row,r)):
+                errors.append('missing verified creative clearance '+row['delivery_id'])
         v = a['allocation_usd']
         used[sid] += v
         cap = active(d,r).get('max_spend_usd')

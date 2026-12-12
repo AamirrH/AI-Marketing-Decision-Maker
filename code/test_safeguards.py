@@ -65,3 +65,34 @@ class Safeguards(unittest.TestCase):
         self.assertFalse(feasibility(self.case('Secret Santa review is on'),80)['fits_deadline'])
         self.assertIsNone(feasibility(self.case('February 25 readout'),80)['selected_slot'])
         self.assertEqual(feasibility(self.case('settled result by February 25'),80)['selected_slot'],'Accelerated')
+
+    def test_clearance(self):
+        from tools import Tools
+        from planning import allocate
+        from clearance import required, material
+        from unittest.mock import patch
+        e = self.case('served playback windows')
+        t = Tools(e,{},[])
+        x,p = allocate(t)
+        self.assertTrue(x['manual'])
+        self.assertFalse(p['allocations_json'])
+        d = next(d for d in t.rows if required(d,t.r) and d['video_segment_metrics'])
+        key = d['delivery_id']
+        with self.assertRaises(ValueError):
+            t.review_creative([key])
+        source = material(d,t.r)
+        name,digest = next(iter(source['assets'].items()))
+        start,end = source['window_ms']
+        t.cache[name] = dict(sha256=digest,description=dict(duration=end/1000,
+            segments=[dict(start=0,end=end/1000,visual='clear product cue',audio='',text='')]))
+        item = dict(path=name,quote='clear product cue',start_ms=start,end_ms=end+1)
+        def fake(calls,stage,prompt,data,validate):
+            verdict = dict(approved=True,reason='Cue verified',evidence=[item])
+            validate(verdict)
+            return verdict
+        with patch('clearance.ask',side_effect=fake):
+            with self.assertRaises(ValueError):
+                t.review_creative([key])
+            item['end_ms'] = end
+            t.review_creative([key])
+            self.assertEqual(allocate(t)[0]['cleared'],[key])

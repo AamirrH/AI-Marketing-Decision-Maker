@@ -15,6 +15,8 @@ analyze_ab_test(comparison_id, constraints?) returns arm metrics and design warn
 Use before reporting a completed experiment. Check actual assets and dimensions.
 Keep incompatible deliveries separate. Never infer causality from a flagged comparison.
 get_ads(ad_ids), get_peer_evidence(), get_media(ad_id), inspect_media(ad_id,question),
+Use review_creative(delivery_ids) for gated assets before allocate. It checks the
+exact served package against signed terms. Reallocate after any review.
 compare_candidates(scope_ids?, constraints?) compares eligible placements in one call,
 returning metrics, reasons and a provisional split for selected scopes only.
 compute_metrics(delivery_ids for one placement), calculate(expression using + - * / //).
@@ -91,7 +93,10 @@ def run_agent(e, cache, choose=None):
         name, args = action['tool'],action['args']
         event = dict(action=action)
         try:
-            if name=='allocate':
+            if name=='review_creative':
+                locked = None
+                result = t.read(name,args)
+            elif name=='allocate':
                 locked = None
                 x, locked = allocate(t,**args)
                 result = locked
