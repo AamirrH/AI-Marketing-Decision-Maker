@@ -1,0 +1,47 @@
+import re
+from collections import Counter
+from extract import active
+from allocate import decide
+
+
+def sources(e):
+    ids = {s['scope_id'] for s in e['scopes']}
+    for d in e['deliveries']:
+        ids.update([d['scope_id'], d['ad_id'], d['delivery_id']])
+        for table, key in [('limits','limit_id'), ('outcome_reports','report_id'),
+                           ('secondary_reports','report_id'), ('ab_tests','comparison_id'),
+                           ('video_segment_metrics','segment_report_id')]:
+            ids.update(x[key] for x in d[table])
+    return ids
+
+
+def check(e, x, plan):
+    errors = []
+    r = e['request']
+    for k, v in decide(e, x).items():
+        if plan[k] != v:
+            errors.append('replay '+k)
+    used = Counter()
+    for a in plan['allocations_json']:
+        sid, aid = a['scope']['scope_id'], a['ad_variant_id']
+        d = next(d for d in e['deliveries'] if d['scope_id']==sid and d['ad_id']==aid)
+        m = next(m for m in plan['decision_metrics_json'] if m['scope']==a['scope']
+                 and m['ad_variant_id']==aid)
+        v = a['allocation_usd']
+        used[sid] += v
+        cap = active(d,r).get('max_spend_usd')
+        total = d['scope']['max_spend_usd']
+        if (not d['scope']['eligible'] or v <= 0 or (cap is not None and v>cap)
+                or (total is not None and used[sid]>total) or not m['secondary']['meets_limit']
+                or m['secondary']['status']!='confirmed' or m['primary']['value'] is None):
+            errors.append('invalid placement '+sid)
+    if plan['unallocated_budget_usd']<0 or round(sum(used.values())+plan['unallocated_budget_usd'],2)!=float(r['budget_usd']):
+        errors.append('budget')
+    ids = sources(e)
+    for row in plan['evidence_refs_json'] + plan['creative_recommendations_json']:
+        if row['source_id'] not in ids:
+            errors.append('unknown citation')
+    for row in plan['comparisons_json']:
+        if row['status']=='analyzed' and row['comparison_id'] not in ids:
+            errors.append('unknown comparison')
+    return errors
