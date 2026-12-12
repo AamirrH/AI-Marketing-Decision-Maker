@@ -1,3 +1,6 @@
+import argparse
+from judge import interpret, review
+from media import describe
 import csv
 import json
 from evidence import ROOT, DATA, Store, read
@@ -13,22 +16,28 @@ def compact(x):
     return json.dumps(x, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
 
 
-def run():
+def run(gemini=False):
     store = Store()
     requests = read('marketing_requests')
     fields = (DATA/'output.csv').read_text(encoding='utf-8-sig').strip().split(',')
     traces = CODE/'traces'
     traces.mkdir(exist_ok=True)
+    media_calls = []
+    cache = describe(store, media_calls) if gemini else {}
+    (traces/'media.json').write_text(compact(media_calls), encoding='utf8')
     rows = []
     for r in requests:
         e = store.collect(r)
         x = extract(e)
+        calls = []
+        interpreted = gemini and interpret(e, x, calls)
         plan = decide(e, x)
         explain(e, x, plan)
+        enriched = interpreted and review(e, plan, cache, calls)
         errors = check(e, x, plan)
         if errors:
             raise ValueError(r['case_id'], errors)
-        trace = dict(evidence=e, extraction=x, calculations=plan, calls=[], fallback=True)
+        trace = dict(evidence=e, extraction=x, calculations=plan, calls=calls, fallback=not enriched)
         (traces/(r['case_id']+'.json')).write_text(compact(trace), encoding='utf8')
         row = dict(case_id=r['case_id'])
         for k,v in plan.items():
@@ -48,4 +57,6 @@ def run():
 
 
 if __name__ == '__main__':
-    run()
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--gemini', action='store_true')
+    run(parser.parse_args().gemini)
