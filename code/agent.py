@@ -9,6 +9,7 @@ from grounding import ground, template
 
 
 import json
+import os
 from context_view import package, observation
 from feasibility import feasibility
 
@@ -114,6 +115,30 @@ def batch(reply,remaining):
     return reads+timing
 
 
+def estimate(prompt, data):
+    # Approximation only. Providers report actual usage after the call.
+    wire = json.dumps(data,ensure_ascii=False,separators=(',',':'))
+    return 64 + (len((prompt+wire).encode('utf8'))+2)//3
+
+
+def fit_context(base,memory,state,prompt,remaining,stage):
+    cap = min(remaining,6500)
+    context = dict(base,**state,observations={},output_token_limit=2048)
+    omitted = []
+    # Prefer recent observations. Never cut a record or drop a scope for space.
+    for key,value in reversed(list(memory.items())):
+        context['observations'][key] = value
+        if estimate(prompt,context)>cap-512:
+            del context['observations'][key]
+            omitted.append(key)
+    if omitted:
+        context['omitted_observations'] = omitted
+    size = estimate(prompt,context)
+    limit = min(1536 if stage=='decision' else 2048,cap-size)
+    context['output_token_limit'] = max(0,limit)
+    return context,size
+
+
 def run_agent(e, cache, choose=None):
     calls, history, rounds = [], [], []
     trace = dict(actions=history,calls=calls,rounds=rounds,fallback=False,prose_fallback=False)
@@ -121,15 +146,30 @@ def run_agent(e, cache, choose=None):
     t.scopes()
     t.evidence(include_ineligible=True)
     base = dict(request=t.r,brief=e['brief'],evidence=package(e,cache))
+    budget = int(os.getenv('PLANNING_TOKEN_BUDGET','16000'))
+    require(budget>0,'positive planning budget required')
+    trace['planning_token_budget'] = budget
     memory = {}
     locked = None
 
     def request(stage,prompt,**state):
-        context = dict(base,observations=dict(memory),**state)
-        event = dict(stage=stage,context=context)
+        spent = sum(c['input']+c['output'] for c in calls)
+        if choose:
+            spent += sum(v['estimated_input']+estimate('',v.get('reply')) for v in rounds)
+        context,size = fit_context(base,memory,state,prompt,budget-spent,stage)
+        event = dict(stage=stage,context=context,estimated_input=size)
         rounds.append(event)
-        reply = choose(context) if choose else ask(calls,stage,prompt,context,
-                                                  lambda a:require(isinstance(a,dict),'object'))
+        if context['output_token_limit']<256:
+            event['skipped'] = 'insufficient planning budget'
+            return None
+        try:
+            reply = choose(context) if choose else ask(calls,stage,prompt,context,
+                                                      lambda a:require(isinstance(a,dict),'object'))
+        except (SystemExit,OSError,ValueError,KeyError,TypeError) as error:
+            if stage!='explain':
+                raise
+            event['transport_error'] = type(error).__name__
+            return None
         event['reply'] = reply
         return reply
 
@@ -138,6 +178,8 @@ def run_agent(e, cache, choose=None):
             break
         reply = request('decision',DECIDE,decision_rounds_remaining=MAX_DECISIONS-turn,
                         actions_remaining=MAX_ACTIONS-len(history))
+        if rounds[-1].get('skipped'):
+            break
         try:
             actions = batch(reply,MAX_ACTIONS-len(history))
         except ERRORS as err:
@@ -164,6 +206,11 @@ def run_agent(e, cache, choose=None):
                     require(locked is not None and not args,'allocate first')
                     event['result'] = memory[name] = feasibility(e,locked['unallocated_budget_usd'])
                 else:
+                    if name in ('review_creative','inspect_media'):
+                        count = len(args.get('delivery_ids',[])) if name=='review_creative' else len(
+                            (t.ads([args['ad_id']])[0]['media_path'] or '').splitlines())
+                        require(count+trace.get('auxiliary_requests',0)<=4,'auxiliary request limit')
+                        trace['auxiliary_requests'] = trace.get('auxiliary_requests',0)+count
                     result = execute(t,name,args)
                     event['result'] = result
                     memory[str(len(history))+' '+name] = observation(name,result)
@@ -183,6 +230,8 @@ def run_agent(e, cache, choose=None):
             state['timing_error'] = str(err)[:160]
         for _ in range(2):
             reply = request('explain',EXPLAIN,**state)
+            if rounds[-1].get('skipped') or rounds[-1].get('transport_error'):
+                break
             args = reply.get('args') if isinstance(reply,dict) and reply.get('tool')=='submit_plan' else reply
             event = dict(action=dict(tool='submit_plan',args=args))
             history.append(event)

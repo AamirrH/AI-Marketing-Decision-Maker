@@ -137,6 +137,22 @@ class AgentTests(unittest.TestCase):
         self.assertFalse(trace['prose_fallback'] or trace['fallback'])
         self.assertEqual(trace['actions'][3]['action']['tool'],'allocate')
 
+    def test_budget_and_text_outage(self):
+        from unittest.mock import patch
+        from agent import fit_context
+        data,size = fit_context({'scopes':[1]}, {'large':'x'*30000}, {}, 'test',4000,'decision')
+        self.assertEqual(data['omitted_observations'],['large'])
+        self.assertLessEqual(size+data['output_token_limit'],4000)
+        with patch.dict('os.environ',PLANNING_TOKEN_BUDGET='1'):
+            _,_,trace = run_agent(self.e,{},lambda ctx:self.fail('budget exceeded'))
+            self.assertTrue(trace['fallback'])
+            self.assertIn('skipped',trace['rounds'][0])
+        with patch('agent.ask',side_effect=[dict(actions=[dict(tool='allocate',args={})]),
+                                            SystemExit('provider error')]):
+            _,plan,trace = run_agent(self.e,{})
+            self.assertTrue(trace['prose_fallback'])
+            self.assertEqual(plan['allocations_json'],trace['actions'][0]['result']['allocations_json'])
+
     def test_feedback(self):
         for bad in [1,2]:
             actions = script(self.e,bad)
