@@ -55,6 +55,32 @@ contains internal allocator settings for evaluator compatibility.
 Run python -m unittest discover -s code to exercise scripted actions across
 the worked set. No model quality claim follows from scripted tests.
 
+## Decision safeguards
+
+The allocator reconstructs recognized dated unit prices, shared caps, minimums
+and indivisible bookings from the request. Quoted model arguments must agree
+with the source. Unrecognized formulations may need review.
+
+Call review_creative(delivery_ids) before allocating gated placements. The
+reviewer uses the current approval, copy, CTA, file hashes, cached descriptions
+and served video window. A missing clearance keeps the placement unfunded.
+Reallocate after reviewing. Cache quality and interpretation still matter.
+
+After allocate, calculate_test_feasibility() returns the cost, remaining funds
+and available timing checks for recognized offers. Supply distinct arms,
+changed and controlled elements and a switch rule naming both metric IDs.
+Python adds the computed feasibility fields. Proposed costs never reduce
+the rollout balance. Unrecognized price and calendar language requires
+semantic review.
+
+On model runs, submission checks for missing comparisons and explicit
+test or creative requests. A separate model call checks coverage of each
+request sentence and its subtasks. Rejections return to the planner within
+the action limit. Two rejected submissions or exhaustion yield a full hold.
+Coverage and clearance calls add to provider usage. The evaluator replays
+the saved checks. Offline baseline runs cannot establish semantic coverage
+or grant creative clearance.
+
 ## Optional OpenRouter run
 
 Create .env beside the repository README, one KEY=value per line. Use
