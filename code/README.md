@@ -162,6 +162,19 @@ AWS_REGION=us-east-1
 BEDROCK_MODEL=us.amazon.nova-2-lite-v1:0
 ```
 
+For Sydney replace both region and model in the example above.
+
+```dotenv
+AWS_REGION=ap-southeast-2
+BEDROCK_MODEL=global.amazon.nova-2-lite-v1:0
+```
+
+The [AWS Nova 2 Lite region table](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-lite.html)
+lists only global inference for Sydney. Requests enter through Sydney but may
+be processed outside Australia. The client requires explicit global selection.
+Use credentials valid in Sydney. The local spend estimate uses the same
+reference rates as the US pilot. Verify pricing for your routing profile.
+
 Preview without credentials or network access
 
     python code/live_samples.py --case case_14

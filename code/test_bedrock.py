@@ -21,6 +21,15 @@ class BedrockTests(unittest.TestCase):
     def send(self):
         return self.client.ask(self.calls,'decision','test',dict(output_token_limit=500),lambda a:None,None)
 
+    def test_sydney_requires_explicit_global_routing(self):
+        settings = dict(self.settings,AWS_REGION='ap-southeast-2')
+        for override in ({},dict(BEDROCK_MODEL=bedrock.MODEL)):
+            with self.assertRaisesRegex(SystemExit,'outside Australia'):
+                bedrock.Converse(dict(settings,**override))
+        client = bedrock.Converse(dict(settings,BEDROCK_MODEL=bedrock.GLOBAL_MODEL))
+        self.assertEqual(client.url,'https://bedrock-runtime.ap-southeast-2.amazonaws.com/'
+                         'model/global.amazon.nova-2-lite-v1:0/converse')
+
     def test_guard(self):
         with patch.object(bedrock,'ROOT') as root, self.assertRaises(SystemExit):
             bedrock.configure(False)
@@ -68,7 +77,7 @@ class BedrockTests(unittest.TestCase):
             draft = scripted(dict(bookings=[],evidence=package(e,{})))
             replies = [response(json.dumps(scripted({}))),response(json.dumps(draft))]
             with patch.object(bedrock,'ROOT',Path(folder)),patch.dict('os.environ',
-                    self.settings,clear=True),patch.object(live_samples,'BASE',Path(folder)),patch.object(
+                    dict(self.settings,AWS_REGION='ap-southeast-2',BEDROCK_MODEL=bedrock.GLOBAL_MODEL),clear=True),patch.object(live_samples,'BASE',Path(folder)),patch.object(
                     bedrock,'client',None),patch('bedrock.build_opener') as opener,patch('builtins.print'):
                 send = opener.return_value.open
                 send.side_effect = replies

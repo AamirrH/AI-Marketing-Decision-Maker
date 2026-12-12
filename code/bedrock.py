@@ -1,4 +1,4 @@
-"""Explicitly enabled Bedrock Runtime Converse client for US Nova 2 Lite."""
+"""Explicitly enabled Bedrock Runtime Converse client for Nova 2 Lite."""
 import base64
 import json
 import math
@@ -11,6 +11,7 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 from evidence import ROOT
 
 MODEL = 'us.amazon.nova-2-lite-v1:0'
+GLOBAL_MODEL = 'global.amazon.nova-2-lite-v1:0'
 SETTINGS = ('MODEL_PROVIDER','AWS_REGION','AWS_BEARER_TOKEN_BEDROCK','BEDROCK_MODEL',
             'BEDROCK_MAX_USD')
 client = None
@@ -43,8 +44,12 @@ class Converse:
             raise SystemExit('Set MODEL_PROVIDER=bedrock')
         self.model = settings.get('BEDROCK_MODEL',MODEL)
         region = settings.get('AWS_REGION','us-east-1')
-        if self.model!=MODEL or not re.fullmatch(r'us-(east|west)-[12]',region):
-            raise SystemExit('Expected US Nova 2 Lite profile and US AWS_REGION')
+        if region=='ap-southeast-2':
+            if self.model!=GLOBAL_MODEL:
+                raise SystemExit('Sydney requires BEDROCK_MODEL='+GLOBAL_MODEL+
+                                 '. Global routing may process data outside Australia.')
+        elif self.model!=MODEL or not re.fullmatch(r'us-(east|west)-[12]',region):
+            raise SystemExit('Expected US Nova 2 Lite profile in the US or global profile in Sydney')
         self.url = f'https://bedrock-runtime.{region}.amazonaws.com/model/{self.model}/converse'
         self.key = settings.get('AWS_BEARER_TOKEN_BEDROCK','')
         if not re.fullmatch(r'[!-~]+',self.key):
