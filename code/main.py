@@ -1,5 +1,5 @@
 import argparse
-from judge import interpret, review
+from agent import run_agent
 from media import describe
 import csv
 import json
@@ -28,16 +28,17 @@ def run(gemini=False):
     rows = []
     for r in requests:
         e = store.collect(r)
-        x = extract(e)
-        calls = []
-        interpreted = gemini and interpret(e, x, calls, cache)
-        plan = decide(e, x)
-        explain(e, x, plan)
-        enriched = interpreted and review(e, plan, cache, calls)
+        if gemini:
+            x, plan, details = run_agent(e, cache)
+        else:
+            x = extract(e)
+            plan = decide(e, x)
+            explain(e, x, plan)
+            details = dict(calls=[],fallback=True)
         errors = check(e, x, plan)
         if errors:
             raise ValueError(r['case_id'], errors)
-        trace = dict(evidence=e, extraction=x, calculations=plan, calls=calls, fallback=not enriched)
+        trace = dict(evidence=e, extraction=x, calculations=plan, **details)
         (traces/(r['case_id']+'.json')).write_text(compact(trace), encoding='utf8')
         row = dict(case_id=r['case_id'])
         for k,v in plan.items():

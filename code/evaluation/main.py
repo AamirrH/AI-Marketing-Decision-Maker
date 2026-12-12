@@ -98,6 +98,8 @@ def evaluate(gemini):
                     verdict, comment = result['verdict'], result['reason']
                 else:
                     comment = 'Judge validation failed.'
+            if trace.get('fallback') and verdict=='PASS':
+                verdict, comment = 'REVIEW', 'Fallback requires review. '+comment
             if errors:
                 verdict, comment = 'FAIL', ', '.join(errors)
             failures += verdict=='FAIL'
