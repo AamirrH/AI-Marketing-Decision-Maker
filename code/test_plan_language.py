@@ -24,6 +24,9 @@ class LanguageTests(unittest.TestCase):
                  quote='30 on 2026-02-01')],steps=[],answer_requirements=[],unresolved_requirements=[])
         with self.assertRaisesRegex(ValueError,'future'):
             validate(p,dict(question='30 on 2026-02-01',as_of='2026-01-01'),'')
+        p['parameters'][0]['quote'] = '30'
+        with self.assertRaisesRegex(ValueError,'future'):
+            validate(p,dict(question='30 on 2026-02-01',as_of='2026-01-01'),'')
         p.update(parameters=[],steps=[{'id':'a','op':'allocate','from':'a'}])
         with self.assertRaisesRegex(ValueError,'earlier'):
             validate(p,{},'')

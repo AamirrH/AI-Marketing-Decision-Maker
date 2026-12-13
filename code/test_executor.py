@@ -42,6 +42,13 @@ class ExecutionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'campaign placement'):
             execute_plan(self.t,self.plan,[])
 
+    def test_no_unquoted_threshold(self):
+        self.plan['steps'].insert(-1,{'id':'pool','op':'filter','from':'options',
+            'where':'[["qualifying_outcomes","gte",999]]'})
+        with self.assertRaisesRegex(ValueError,'quoted'):
+            execute_plan(self.t,self.plan,[])
+        self.assertFalse(self.e['queries'])
+
     def test_material_unknown(self):
         self.plan['unresolved_requirements'].append(dict(requirement='approval',reason='missing',
             required_evidence=['signature'],resolution='review',affects_funding=True))

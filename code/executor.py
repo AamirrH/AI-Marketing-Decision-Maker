@@ -44,7 +44,7 @@ def inspect(t,rows,s,env,history):
     ds = [d for d in t.rows if d['delivery_id'] in ids]
     if s.get('review'):
         review = [d['delivery_id'] for d in ds if d['scope']['eligible'] and d['ad_source']=='campaign']
-        require(len(review)<=4,'narrow clearance to four deliveries')
+        require(len(set(review).union(t.reviews))<=4,'narrow clearance to four deliveries')
         if review:
             result = t.review_creative(review)
             history.append(dict(action=dict(tool='review_creative',args=dict(delivery_ids=review)),result=result))

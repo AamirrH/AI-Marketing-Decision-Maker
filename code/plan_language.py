@@ -1,4 +1,5 @@
 """Small, closed expression language for request plans."""
+import json
 import math
 import operator
 import re
@@ -50,13 +51,17 @@ def validate(plan,r,brief):
         q = p['quote']
         text = {'question':r['question'],'brief':brief}[p['source']]
         require(key not in params and q.strip() and q in text,'duplicate or ungrounded parameter')
-        require(all(d<=r['as_of'] for d in re.findall(r'\d{4}-\d\d-\d\d',q)),'future terms')
+        sentences = re.split(r'(?<=[.!?])\s+|\n+',text)
+        contexts = [sentence for sentence in sentences if q in sentence] or [q]
+        require(all(d<=r['as_of'] for sentence in contexts
+                    for d in re.findall(r'\d{4}-\d\d-\d\d',sentence)),'future terms')
         v = numeric(p['value'])
         require(p['unit'] in ('USD','count','percent','ratio','ms','days'),'unit')
         require(v in [float(n) for n in re.findall(r'(?<![\w.-])-?\d+(?:\.\d+)?(?!\w)',q.replace(',',''))],
                 'parameter must match exact quoted number')
         params[key] = v
     seen = set()
+    reviews = 0
     locked = False
     for s in plan['steps']:
         key,op = identifier(s['id']),s['op']
@@ -66,6 +71,14 @@ def validate(plan,r,brief):
             allowed.add('from')
             require(s['from'] in seen,'reference an earlier step')
         require(set(s)<=allowed,'unexpected arguments for '+op)
+        if s.get('review'):
+            reviews += 1
+            require(reviews<=1,'combine clearance into one step')
+        for arg in ('expression','where'):
+            if arg in s:
+                tree = json.loads(s[arg]) if isinstance(s[arg],str) else s[arg]
+                require(isinstance(tree,list) and tree,'expected nonempty '+arg+' array')
+                validate_literals(tree)
         if op=='compare':
             require(s['against'] in seen,'unknown comparison')
         for k in ('eligible_only','include_ineligible','review'):
@@ -75,6 +88,17 @@ def validate(plan,r,brief):
         seen.add(key)
     require(locked,'one allocation required')
     return {'parameters':params,'request':r}
+
+
+def validate_literals(tree,depth=0):
+    require(depth<=10,'expression too deep')
+    for v in tree:
+        if isinstance(v,list):
+            validate_literals(v,depth+1)
+        elif type(v) in (int,float):
+            require(v in (0,1,100,1000),'use a quoted $parameters reference for numeric terms')
+        else:
+            require(v is None or type(v) in (bool,str),'invalid expression literal')
 
 
 def value(v,row,env,depth=0):
