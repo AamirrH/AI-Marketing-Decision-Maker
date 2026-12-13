@@ -1,3 +1,4 @@
+from benchmark import default_plan
 import json
 import unittest
 from agent import run_agent
@@ -25,7 +26,7 @@ def script(e, bad=0):
         return dict(tool='submit_plan', args=dict(rationale='Review settled results.',
             evidence_refs_json=[dict(source_id=source,detail='scope eligibility')],
             creative_recommendations_json=creatives,comparisons_json=proposals))
-    return iter([dict(tool='get_evidence',args={}), dict(tool='allocate',args={})]
+    return iter([default_plan()]
                 + [submit('unknown') for _ in range(bad)] + [submit(sid)])
 
 
@@ -94,12 +95,12 @@ class AgentTests(unittest.TestCase):
                     evidence_refs_json=[dict(source_id='scope_57',detail='Pacific inventory')],
                     creative_recommendations_json=[],comparisons_json=[])
         invalid = dict(args,comparisons_json=[dict(status='analyzed',comparison_id=None)])
-        actions = iter([dict(tool='allocate',args={}),dict(tool='submit_plan',args=invalid),
+        actions = iter([default_plan(),dict(tool='submit_plan',args=invalid),
                         dict(tool='submit_plan',args=args)])
         _,plan,trace = run_agent(e,{},lambda ctx:next(actions))
         self.assertFalse(trace['fallback'])
-        self.assertIn('comparisons_json: []',trace['actions'][1]['error'])
-        self.assertEqual(trace['actions'][0]['result']['allocated_usd'],157)
+        self.assertIn('comparisons_json: []',trace['actions'][3]['error'])
+        self.assertEqual(trace['actions'][2]['result']['allocated_usd'],157)
         self.assertIn('US Pacific ad_58',plan['rationale'])
         self.assertIn('20/25',plan['rationale'])
         self.assertEqual(plan['rationale'].count('USD 3 remaining'),1)
@@ -117,7 +118,7 @@ class AgentTests(unittest.TestCase):
         self.assertTrue(trace['actions'][-1]['prose_fallback'])
         self.assertFalse(trace['fallback'])
         self.assertNotIn('Invented',json.dumps(plan))
-        locked = trace['actions'][1]['result']['allocations_json']
+        locked = trace['actions'][2]['result']['allocations_json']
         self.assertTrue(locked)
         self.assertEqual(plan['allocations_json'],locked)
 
@@ -129,13 +130,17 @@ class AgentTests(unittest.TestCase):
                 return dict(rationale='Use qualifying placements.',comparisons_json=[],
                             creative_recommendations_json=[],evidence_refs_json=[
                             dict(source_id=ctx['evidence']['scopes'][0]['scope_id'],detail='Scope')])
-            return dict(actions=[dict(tool='compare_candidates',args={}),
-                                 dict(tool='get_ab_tests',args={}),
-                                 dict(tool='get_media',args=dict(ad_ids=list(ctx['evidence']['ads'])))])
+            self.assertNotIn('evidence',ctx)
+            plan = default_plan()
+            plan['steps'][1:1] = [
+                {'id':'tests','op':'analyze_experiment','from':'history'},
+                {'id':'media','op':'inspect_creative','from':'history'},
+                {'id':'places','op':'select','from':'history','fields':['region']}]
+            return plan
         _,plan,trace = run_agent(self.e,{},choose)
         self.assertEqual(len(trace['rounds']),2)
         self.assertFalse(trace['prose_fallback'] or trace['fallback'])
-        self.assertEqual(trace['actions'][3]['action']['tool'],'allocate')
+        self.assertEqual(trace['actions'][5]['action']['tool'],'allocate')
 
     def test_budget_and_text_outage(self):
         from unittest.mock import patch
@@ -151,11 +156,11 @@ class AgentTests(unittest.TestCase):
             self.assertEqual(usage(trace)['skipped_rounds'],['decision'])
             self.assertEqual(usage(trace)['total_tokens'],0)
             self.assertEqual(usage(dict(trace,calls=[dict(input=40,output=2)]))['total_tokens'],42)
-        with patch('agent.ask',side_effect=[dict(actions=[dict(tool='allocate',args={})]),
+        with patch('agent.ask',side_effect=[default_plan(),
                                             SystemExit('provider error')]):
             _,plan,trace = run_agent(self.e,{})
             self.assertTrue(trace['prose_fallback'])
-            self.assertEqual(plan['allocations_json'],trace['actions'][0]['result']['allocations_json'])
+            self.assertEqual(plan['allocations_json'],trace['actions'][2]['result']['allocations_json'])
 
     def test_template_replays_all_worked_decisions(self):
         from grounding import template
@@ -163,14 +168,14 @@ class AgentTests(unittest.TestCase):
         for r in self.requests:
             with self.subTest(case=r['case_id']):
                 e = self.store.start(r)
-                replies = iter([dict(actions=[dict(tool='allocate',args={})]),
+                replies = iter([default_plan(),
                                 None,dict(rationale='unusable')])
                 x,p,trace = run_agent(e,{},lambda ctx:next(replies))
                 self.assertTrue(trace['prose_fallback'])
                 self.assertFalse(trace['fallback'])
                 self.assertEqual([v['stage'] for v in trace['rounds']],
                                  ['decision','explain','explain'])
-                locked = trace['actions'][0]['result']
+                locked = trace['actions'][2]['result']
                 for k in ('allocations_json','decision_metrics_json','unallocated_budget_usd'):
                     self.assertEqual(p[k],locked[k])
                 for k,v in template(e,p).items():
@@ -178,42 +183,45 @@ class AgentTests(unittest.TestCase):
                 self.assertFalse(check(e,x,p))
                 self.assertEqual(e,self.store.replay(r,e))
 
-    def test_investigation_keeps_audit_local(self):
+    def test_request_precedes_retrieval(self):
         from benchmark import scripted
+        e = self.store.start(self.requests[0])
         def choose(ctx):
-            self.assertNotIn('history',ctx)
-            if not ctx['observations']:
-                return dict(investigate=True,actions=[dict(tool='get_ab_tests',args={})])
+            if 'bookings' not in ctx:
+                self.assertEqual(e['queries'],[])
+                self.assertNotIn('evidence',ctx)
+            else:
+                self.assertNotIn('history',ctx)
+                self.assertTrue(ctx['evidence']['scopes'])
             return scripted(ctx)
-        _,_,trace = run_agent(self.e,{},choose)
-        self.assertEqual(len(trace['rounds']),3)
-        raw = trace['actions'][0]['result']
-        view = trace['rounds'][1]['context']['observations']['1 get_ab_tests']
-        self.assertEqual(set(raw),set(view))
-        self.assertLess(len(json.dumps(view)),len(json.dumps(raw)))
+        _,_,trace = run_agent(e,{},choose)
+        self.assertEqual(len(trace['rounds']),2)
+        self.assertTrue(trace['actions'][0]['result'])
 
     def test_feedback(self):
         for bad in [1,2]:
             actions = script(self.e,bad)
             _,plan,trace = run_agent(self.e,{},lambda ctx:next(actions))
-            self.assertIn('error',trace['actions'][2])
+            self.assertIn('error',trace['actions'][3])
             self.assertFalse(trace['fallback'])
             if bad==2:
                 self.assertTrue(trace['prose_fallback'])
                 self.assertNotIn('unknown',str(plan['evidence_refs_json']))
-                self.assertEqual(plan['allocations_json'],trace['actions'][1]['result']['allocations_json'])
+                self.assertEqual(plan['allocations_json'],trace['actions'][2]['result']['allocations_json'])
 
-    def test_candidate_check(self):
-        actions = iter([dict(tool='get_evidence',args={}),
-                        dict(tool='check_plan',args=dict(allocations=[])),*script(self.e)])
-        _,_,trace = run_agent(self.e,{},lambda ctx:next(actions))
-        result = trace['actions'][1]['result']
-        self.assertFalse(result['valid'])
-        self.assertIn('budget',result['violations'])
+    def test_plan_correction(self):
+        from benchmark import scripted
+        def choose(ctx):
+            if 'bookings' not in ctx and not ctx['observations']:
+                return dict(allocations_json=[])
+            return scripted(ctx)
+        _,_,trace = run_agent(self.e,{},choose)
+        self.assertFalse(trace['fallback'])
+        self.assertIn('correction',trace['rounds'][1]['context']['observations'])
 
     def test_boundaries(self):
         _,_,trace = run_agent(self.e,{},lambda ctx:dict(tool='get_evidence',args={'as_of':'future'}))
-        self.assertEqual(len(trace['actions']),3)
+        self.assertEqual(len(trace['actions']),2)
         self.assertTrue(all('error' in a for a in trace['actions']))
         with self.assertRaises(ValueError):
             calculate('eval(1)')

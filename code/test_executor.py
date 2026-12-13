@@ -6,12 +6,7 @@ from verify import check
 from grounding import template
 
 
-def default_plan():
-    return dict(intent='Apply request objective',parameters=[],answer_requirements=['Explain funding'],
-                unresolved_requirements=[],steps=[
-        dict(id='history',op='retrieve',source='deliveries'),
-        {'id':'options','op':'compute_metrics','from':'history','level':'placement','eligible_only':True},
-        {'id':'booking','op':'allocate','from':'options'}])
+from benchmark import default_plan
 
 
 class ExecutionTests(unittest.TestCase):

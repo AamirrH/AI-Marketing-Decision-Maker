@@ -11,9 +11,17 @@ from samples import signature
 from verify import check
 
 
+def default_plan():
+    return dict(intent='Apply request objective',parameters=[],answer_requirements=['Explain funding'],
+                unresolved_requirements=[],steps=[
+        dict(id='history',op='retrieve',source='deliveries'),
+        {'id':'options','op':'compute_metrics','from':'history','level':'placement','eligible_only':True},
+        {'id':'booking','op':'allocate','from':'options'}])
+
+
 def scripted(context):
     if 'bookings' not in context:
-        return dict(actions=[dict(tool='allocate',args={})])
+        return default_plan()
     view = context['evidence']
     refs = [dict(source_id=s['scope_id'],detail='Scope eligibility and capacity')
             for s in view['scopes']]
