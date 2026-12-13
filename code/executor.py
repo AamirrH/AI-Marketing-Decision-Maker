@@ -68,6 +68,7 @@ def execute_plan(t,plan,history):
     locked = None
     consumed = {s.get('from') for s in plan['steps']}
     memory = {}
+    audit_ids = set()
     for step in plan['steps']:
         s = dict(step)
         for k in ('where','expression','constraints'):
@@ -106,7 +107,9 @@ def execute_plan(t,plan,history):
             choices = [dict(scope_id=r['scope_id'],ad_id=r['ad_id']) for r in rows]
             if any(u['affects_funding'] for u in plan['unresolved_requirements']):
                 choices = []
-            x,locked = allocate(t,s.get('constraints'),choices if src in ordered else None)
+            x,_ = allocate(t,s.get('constraints'),choices if src in ordered else None)
+            if audit_ids:
+                x['audit_deliveries'] = sorted(audit_ids)
             x['allowed'] = choices
             locked = decide(t.e,x)
             result = [locked]
@@ -130,6 +133,8 @@ def execute_plan(t,plan,history):
         event['result'] = result if op!='allocate' else dict(locked,allocated_usd=round(sum(
             a['allocation_usd'] for a in locked['allocations_json']),2))
         history.append(event)
+        if kind=='delivery' and key not in consumed and op=='filter':
+            audit_ids.update(row['delivery_id'] for row in result)
         if op!='allocate' and (key not in consumed or op in ('inspect_creative','analyze_experiment','simulate')):
             memory[key] = result
     return x,locked,memory

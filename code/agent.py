@@ -128,7 +128,7 @@ def run_agent(e, cache, choose=None):
         try:
             require(isinstance(reply,dict),'expected plan object')
             x,candidate,observations = execute_plan(t,reply,history)
-            errors = check(e,x,dict(candidate,**template(e,candidate)))
+            errors = check(e,x,dict(candidate,**template(e,candidate,x)))
             require(not errors,str(errors))
             trace['execution_plan'] = reply
             memory = observations
@@ -163,7 +163,7 @@ def run_agent(e, cache, choose=None):
                 continue
             event['result'] = 'accepted'
             return x,plan,trace
-        plan = dict(locked,**template(e,locked))
+        plan = dict(locked,**template(e,locked,x))
         errors = check(e,x,plan)
         if not errors:
             history.append(dict(action=dict(tool='template',args={}),prose_fallback=True,

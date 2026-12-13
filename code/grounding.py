@@ -66,9 +66,17 @@ def rollout(e, locked):
     return ' '.join(lines), sorted(ids)
 
 
-def template(e, locked):
+def template(e, locked, x=None):
     """Only verified facts survive an unusable narrative."""
     text, keys = rollout(e,locked)
+    if x and x.get('audit_deliveries'):
+        by_id = {d['delivery_id']:d for d in e['deliveries']}
+        keys = set(keys)
+        for delivery_id in x['audit_deliveries']:
+            sentence,ids = fact(e,x,by_id[delivery_id])
+            text += ' '+sentence
+            keys.update(ids)
+        keys = sorted(keys)
     if not keys:
         keys = sorted({m['scope']['scope_id'] for m in locked['decision_metrics_json']})
     return dict(rationale=text+' Reassess when confirmed performance, eligibility or capacity changes.',
@@ -111,7 +119,7 @@ def ground(e,x,args,locked=None):
         sentence, keys = rollout(e,locked)
         # Only explicitly cited deliveries receive a detailed measurement sentence.
         details = []
-        for key in sorted(cited.intersection(rows)):
+        for key in sorted(cited.intersection(rows).union(x.get('audit_deliveries',[]))):
             text, ids = fact(e,x,rows[key])
             if text not in prose:
                 details.append(text)

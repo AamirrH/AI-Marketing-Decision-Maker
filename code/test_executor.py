@@ -25,6 +25,11 @@ class ExecutionTests(unittest.TestCase):
              'where':[['region','eq','Chicago'],['qualifying_outcomes','eq','$parameters.claim']]}]
         x,locked,view = execute_plan(self.t,self.plan,[])
         self.assertEqual([m['eligible'] for m in view['matches']],[0])
+        narrative = template(self.e,locked,x)
+        self.assertIn('Chicago (ineligible',narrative['rationale'])
+        self.assertIn('30 confirmed',narrative['rationale'])
+        self.assertIn(view['matches'][0]['delivery_id'],
+                      {ref['source_id'] for ref in narrative['evidence_refs_json']})
         self.assertTrue(locked['allocations_json'])
         self.assertFalse(check(self.e,x,dict(locked,**template(self.e,locked))))
 

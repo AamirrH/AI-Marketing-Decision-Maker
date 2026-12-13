@@ -80,7 +80,7 @@ def evaluate(gemini):
                     event = trace['actions'][-1]
                     args = event['action']['args']
                     if event['action']['tool']=='template':
-                        narrative = template(e,plan)
+                        narrative = template(e,plan,trace['extraction'])
                     else:
                         narrative = ground(e,trace['extraction'],args,plan)
                     if any(plan[k]!=v for k,v in narrative.items()):
