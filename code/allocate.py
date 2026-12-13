@@ -23,6 +23,8 @@ def decide(e, x):
         cap = funds if cap is None else cap
         m = measure(r, ds, unit(d, r, x), cap if block else None)
         metrics.append(m)
+        if 'allowed' in x and dict(scope_id=sid,ad_id=aid) not in x['allowed']:
+            continue
         p = m['primary']
         n, spend = m['qualifying_outcomes'], m['spend_usd']
         if block and n and spend and r['objective'] == 'max_confirmed_outcomes':
