@@ -66,15 +66,12 @@ class BedrockTests(unittest.TestCase):
         from contextlib import closing
         from evidence import Store,read
         import live_samples
-        from benchmark import scripted
-        from context_view import package
+        from benchmark import provider_reply
         store = Store()
         with closing(store.db),tempfile.TemporaryDirectory(dir=live_samples.ROOT) as folder:
             r = read('sample_marketing_requests')[13]
-            e = store.start(r)
-            e.fetch(scopes_only=True)
-            e.fetch(include_ineligible=True)
-            draft = scripted(dict(reference_allocation=[],evidence=package(e,{})))
+            draft = provider_reply(store,r)
+            self.assertTrue(draft['allocations_json'])
             replies = [response('{}'),response(json.dumps(draft))]
             with patch.object(bedrock,'ROOT',Path(folder)),patch.dict('os.environ',
                     dict(self.settings,AWS_REGION='ap-southeast-2',BEDROCK_MODEL=bedrock.GLOBAL_MODEL),clear=True),patch.object(live_samples,'BASE',Path(folder)),patch.object(

@@ -32,6 +32,19 @@ def scripted(context):
                 evidence_refs_json=refs,comparisons_json=tests,creative_recommendations_json=[])
 
 
+def provider_reply(store, request):
+    """Mock a model accepting the calculated reference, without reading sample answers."""
+    from context_view import package
+    from planning import allocate
+    from tools import Tools
+    e = store.start(request)
+    tools = Tools(e,{},[])
+    tools.scopes()
+    tools.evidence(include_ineligible=True)
+    x,reference = allocate(tools)
+    return scripted(dict(reference_allocation=reference['allocations_json'],evidence=package(e,{},x)))
+
+
 def benchmark():
     expected = {r['case_id']:r for r in read('sample_output')}
     inputs, outputs, judge_inputs, failures = [], [], [], []

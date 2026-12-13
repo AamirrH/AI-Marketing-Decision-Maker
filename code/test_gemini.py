@@ -56,9 +56,8 @@ class QuotaTests(unittest.TestCase):
     def test_pilot(self,send):
         import gemini
         import live_samples
-        from benchmark import scripted
+        from benchmark import provider_reply
         from evidence import Store,read
-        from context_view import package
         from contextlib import closing
         root = self.path.parent
         r = read('sample_marketing_requests')[13]
@@ -71,10 +70,8 @@ class QuotaTests(unittest.TestCase):
                 live_samples,'BASE',root/'results'),patch.object(gemini,'client',None),patch.dict(
                 'os.environ',dict(MODEL_PROVIDER='gemini',GEMINI_API_KEY='fake-key',
                                   GEMINI_RPM='60000'),clear=True),patch('builtins.print'):
-            e = store.start(r)
-            e.fetch(scopes_only=True)
-            e.fetch(include_ineligible=True)
-            draft = scripted(dict(reference_allocation=[],evidence=package(e,{})))
+            draft = provider_reply(store,r)
+            self.assertTrue(draft['allocations_json'])
             send.side_effect = [response({}),HTTPError('mock',429,'limit',{},
                 io.BytesIO(b'{"error":{"details":[{"quotaId":"PerDay"}]}}')),response(draft)]
             with self.assertRaises(Paused):
