@@ -16,157 +16,64 @@ For validation and reports run
 The sample check compares placement amounts and available primary and secondary
 values against all 37 examples. It does not grade prose.
 
-## Request-first planning
+## Evidence-first decisions
 
-The plain main command above uses the offline baseline. To exercise the live
-planner on one worked example with a configured free Gemini project, run
+The command above is the offline baseline. With a configured free Gemini project,
+a live sample uses the following command from the repository root.
 
     python code/live_samples.py --gemini --case case_02
 
-Cached media preprocessing runs separately. The first decision receives the
-request, its campaign brief and the operation contract in planner.py. Gemini
-also gets a response schema. No case records enter this first prompt.
-The planner returns one plan. For example, this plan audits a quoted count
-without restricting funding to deliveries matching that claim.
+The sample runner writes a timestamped directory under tmp/live-samples.
+Inspect the case trace for rounds, context, reply, actions and calculations.
+The summary includes architecture, decision_errors, fallback, prose_fallback,
+skipped rounds and provider usage. Media calls are tracked separately.
 
-```json
-{
-  "intent": "Check the reported count and book eligible inventory",
-  "parameters": [{"id":"claim","source":"question","quote":"30 Chicago kit requests","value":30,"unit":"count"}],
-  "steps": [
-    {"id":"history","op":"retrieve","source":"deliveries","include_ineligible":true},
-    {"id":"audit","op":"compute_metrics","from":"history","level":"delivery"},
-    {"id":"matches","op":"filter","from":"audit","where":[["region","eq","Chicago"],["qualifying_outcomes","eq","$parameters.claim"]]},
-    {"id":"options","op":"compute_metrics","from":"history","level":"placement","eligible_only":true},
-    {"id":"booking","op":"allocate","from":"options"}
-  ],
-  "answer_requirements":["Explain the eligibility of the matching audience"],
-  "unresolved_requirements":[]
-}
-```
+Cached VLM preprocessing runs before case retrieval. Python loads the matching
+brief, all case scopes and visible deliveries, then peer context. It reconstructs
+confirmed outcomes and secondary rates, preserves excluded audiences and
+pending values, and supplies placement summaries, delivery definitions, test
+arms, ad copy, limits and media excerpts. Optional full media descriptions,
+video metrics and peer details may be omitted for space. Inspect
+omitted_observations before relying on the coverage of an answer.
 
-Use exact quotes from the current question or brief. Gemini sends where and
-expression arrays as JSON strings. Python accepts decoded arrays too. Numeric
-literals in expressions are limited to 0, 1, 100 and 1000 for common arithmetic.
-Use parameter references for other numbers. Parameter checks validate quoted
-numbers and unit labels. Meaning and unit compatibility still need review.
+The model receives a reference allocation computed under standard rules.
+It can choose different placements, reduce amounts or withhold funds.
+It returns allocations_json, rationale, evidence_refs_json, comparisons_json
+and creative_recommendations_json in one decision. Python derives the balance
+and decision_metrics_json. The active path does not generate execution plans.
+The older plan language and executor remain available for historical tests.
 
-The executor supports retrieve, compute_metrics, filter, select, calculate,
-aggregate, compare, rank, analyze_experiment, inspect_creative, allocate and
-simulate. Steps reference earlier ids. For a regional comparison, calculate
-yield per placement, aggregate the median by region, compare on region to
-attach that median, then filter on the result. A filter restricts the pool.
-An explicit rank also changes order. Only campaign placement rows may fund
-a booking. The allocator rechecks full placement history, caps and settlement.
-Peer data and forecasts cannot be booked. A material unresolved requirement
-holds the entire budget. Unsupported operations get one correction.
+### Validation and corrections
 
-The writer receives scope dimensions, pending and excluded evidence, ad and
-experiment summaries, selected results, answer requirements and locked totals.
-Terminal filtered delivery metrics also supply cited facts to the template.
-Check execution_plan, rounds and actions in the sample trace. A missing
-execution_plan indicates no validated lock. Review any omitted_observations.
+Python checks the proposed amounts against the case, eligibility, settlement,
+caps, budget and effective clearance rules. For a gated booking, the model
+must include clearances with delivery IDs and exact evidence from each asset.
+Original-time video intervals must match the served window. Recognized quoted
+constraints are checked against existing rules. Unrecognized financial terms
+and client-specific restrictions still need semantic review. Test feasibility
+is recomputed using the actual remaining balance when a test is proposed.
 
-### Limits and traces
-
-- Up to two planning attempts, 24 steps per plan, four distinct clearance
-  deliveries, one explanation and one correction.
-  The ordinary path needs one decision and one explanation. Auxiliary
-  inference, provider retries and separate evaluation add traffic.
-- The process environment variable `PLANNING_TOKEN_BUDGET` defaults to 16000
-  per case. It is an estimated admission limit. Prompts use UTF-8 bytes
-  divided by three plus overhead. Completed calls use reported consumption.
-  Each planner round targets at most 6500 tokens including a requested output
-  ceiling of 1536 for decisions or 2048 for explanations. Large observations
-  are omitted whole with their keys recorded. If the core evidence cannot fit
-  with 256 output tokens the round is skipped. Auxiliary calls count toward
-  subsequent admission but can overshoot. No daily quota enforcement.
-- Execution context excludes the raw action log. Local traces retain full
-  evidence, tool events, round contexts and responses, estimates and usage.
-  `extraction` contains allocator settings. Sample summaries include reported
-  case tokens and skipped rounds. Preprocessing calls are logged separately.
-- Malformed or ungrounded explanations get one correction within budget.
-  If both drafts fail, or budget or a terminal explanation transport error
-  prevents further generation, Python keeps the verified lock and supplies
-  a cited template. `prose_fallback` flags it. The template drops untrusted
-  creative and comparison fields and can require follow-up review. Without
-  a verifiable lock, `fallback` flags a conservative hold. Terminal provider
-  failures before allocation can stop a run.
+A failed response gets at most one correction with the previous answer and
+error, subject to PLANNING_TOKEN_BUDGET (default 16000). Input admission uses
+an estimate. Each decision requests at most 2048 output tokens. Once a booking
+is verified, a prose correction cannot change it. Unusable prose falls back
+to a cited template. Without a valid booking the fallback holds all funds.
+Provider interruptions can pause a run. The independent evaluator runs
+separately and cannot change spending.
 
 ### Network-free benchmark
 
-Run `python code/benchmark.py` for the 37 worked examples. It scripts default
-allocation and a short explanation, checks expected placements, balances,
-metric values and source replay, and captures the independent judge input
-without calling a provider. It does not modify scored files. It uses an empty
-media cache and cannot establish real model behavior, reasoning-token usage,
-semantic accuracy or the cost of optional tools.
+    python code/benchmark.py
 
-At this revision all 37 scripted cases passed in two rounds. Estimated
-planning tokens per case averaged 4802 (median 5004, maximum 5772).
-Estimated judge input averaged 5284 tokens, excluding the judge response.
-Do not treat these as provider usage. Actual usage belongs in the run report.
+This uses scripted replies accepting the reference allocation. It checks
+placement amounts, balances, metric values and source replay on worked cases.
+It cannot establish live model accuracy, semantic coverage or actual usage.
 
-## Decision safeguards
+## Decision routing and diagnostics
 
-The allocator reconstructs recognized dated unit prices, shared caps, minimums
-and indivisible bookings from the request. Quoted model arguments must agree
-with the source. Unrecognized formulations may need review.
-
-Use inspect_creative with review set to true before allocating gated placements. The
-reviewer uses the current approval, copy, CTA, file hashes, cached descriptions
-and served video window. A missing clearance keeps the placement unfunded.
-Cache quality and interpretation still matter.
-
-After allocate, simulate in test mode returns the cost, remaining funds
-and available timing checks for recognized offers. Supply distinct arms,
-changed and controlled elements and a switch rule naming both metric IDs.
-Python adds the computed feasibility fields. Proposed costs never reduce
-the rollout balance. Unrecognized price and calendar language requires
-semantic review.
-
-The planner does not call a separate coverage judge. The scored model
-evaluator assesses requirement coverage, creative relevance, interpretation
-and decision quality together after CSV generation. It receives evidence,
-cited details and the plan without the conversation history. It cannot alter
-funding. Code still checks source visibility, arithmetic, allocation replay,
-approval evidence, test structure and recognized cost and timing terms.
-Wording patterns no longer demand a proposed test, creative or specific
-decision-rule vocabulary. Effective approval terms remain binding. Conditions
-expressed only in the question depend on the planner requesting a creative
-review. A negative review blocks that placement. Missing intent can therefore
-survive to the evaluator. Inspect REVIEW and FAIL verdicts before submission.
-
-## Explanation routing and diagnostics
-
-The planner selects operations and restrictions. To use a separate
-OpenRouter writer, set EXPLANATION_MODEL to the desired JSON-capable model ID
-in the root configuration or process environment. An empty or absent setting
-uses LLM_MODEL. The sample runner checks the writer's :free suffix too.
-Changing this setting does not change the evaluator or media route.
-
-EXPLANATION_REASONING defaults to low on OpenRouter. Other choices are
-minimal, none (request disabled reasoning), or default (omit the override).
-Check [OpenRouter reasoning controls](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens)
-for compatibility. Providers may ignore or reject a setting. Use default
-for routes without configurable reasoning. The planner output ceilings and
-retry limits are unchanged.
-
-Direct Gemini accepts GEMINI_EXPLANATION_MODEL in the process environment.
-It defaults to GEMINI_MODEL. GEMINI_EXPLANATION_THINKING_BUDGET is optional
-and sends a nonnegative thinkingBudget only for explanations. Leave unset
-unless the model supports this option. Check [Gemini thinking](https://ai.google.dev/gemini-api/docs/thinking)
-before requesting zero. Gemini cost estimates still use blended rates.
-
-Inspect explanations in the sample summary or individual calls in a trace.
-Each recorded response lists finish_reason, reasoning_tokens, output_limit
-and empty_content. OpenRouter also provides native_finish_reason when available.
-requested_reasoning describes the requested policy, not proof it was honored.
-Missing provider counts are null. Reasoning tokens are part of output usage,
-so do not add them again. A length finish with empty content and reasoning
-equal to the entire completion count indicates a reasoning-only response.
-EmptyContent alone does not establish why the text was missing. No reasoning
-text is saved. HTTP failures without a model response have no token breakdown.
+The decision model writes both the recommendation and its explanation.
+Separate explanation model settings do not route this combined call.
+Inspect the calls array for finish reasons, token counts and cache reuse.
 
 ## Amazon Bedrock pilot
 
