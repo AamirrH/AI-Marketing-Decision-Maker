@@ -1,7 +1,7 @@
 """Small model-facing views. The snapshot and tool events remain intact."""
 from experiments import analyze, experiments, summary
 from extract import active, unit
-from metrics import placements, measure
+from metrics import placements, measure, latest
 from planning import rules
 
 
@@ -58,6 +58,42 @@ def package(e, cache, x=None):
                           findings=summary(a),assignment={v['arm_id']:v['assignment_method']
                                                          for v in a['arms']})
     return dict(scopes=list(scopes.values()),ads=ads,tests=tests)
+
+
+def decision_view(e,cache,x):
+    """Keep case records mandatory. Optional detail can be dropped as a whole."""
+    view = package(e,cache,x)
+    request = e['request']
+    details, peers, media, segments = {}, [], {}, {}
+    by_id = {d['delivery_id']:d for d in e['deliveries']}
+    for d in e['deliveries']:
+        did = d['delivery_id']
+        outcome = latest([v for v in d['outcome_reports'] if v['stage']=='outcome'
+                          and v['event']==request['success_event']])
+        rate = latest([v for v in d['secondary_reports'] if v['metric']==request['secondary_metric']])
+        row = dict(definition=outcome.get('measurement_definition'),window_days=rate.get('window_days'),
+                   settles_on=[outcome.get('settles_on'),rate.get('settles_on')])
+        if d['ad_source']=='peer':
+            peers.append(dict(row,delivery_id=did,scope=d['scope'],ad=d['ad_id'],
+                              copy=d['ad_copy'],cta=d['cta'],date=d['delivery_date'],
+                              metrics=metric(measure(request,[d],unit(d,request,x)))))
+            continue
+        details[did] = row
+        if d['video_segment_metrics']:
+            segments[did] = d['video_segment_metrics']
+        paths = (d['media_path'] or '').splitlines()
+        view['ads'][d['ad_id']]['paths'] = paths
+        for path in paths:
+            if path in cache:
+                media[path] = cache[path]['description']
+    for scope in view['scopes']:
+        for m in scope['candidates']:
+            if len(m['deliveries'])>1:
+                for did in m['deliveries']:
+                    d = by_id[did]
+                    details[did]['metrics'] = metric(measure(request,[d],unit(d,request,x)))
+    view['delivery_details'] = details
+    return view,{k:v for k,v in [('peers',peers),('segments',segments),('media',media)] if v}
 
 
 def observation(name,result):

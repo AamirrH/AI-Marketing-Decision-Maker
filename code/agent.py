@@ -1,4 +1,4 @@
-"""Request-first planning and qualitative explanations with separate audit state."""
+"""Evidence-first campaign recommendations with deterministic financial checks."""
 import json
 import os
 from media import ask, require
@@ -8,25 +8,12 @@ from tools import Tools
 from verify import check, sources
 from judge import numbers
 from grounding import ground, template
-from context_view import package
+from context_view import decision_view
 from feasibility import feasibility
 
-from executor import execute_plan
-from planner import PROMPT as DECIDE
-
-EXPLAIN = """Return a JSON object with rationale (qualitative explanation including
-what would change the decision), evidence_refs_json (list of {source_id,detail}),
-creative_recommendations_json (list of {ad_variant_id,element,proposed_change,
-reference,reason,source_id}), comparisons_json (list of {status,comparison_id,
-arms,varied,held_fixed,finding or decision_rule}). Use [] for unused arrays.
-Address every request, disputed claims, language, suitability and limitations.
-Cite actual delivery IDs for measured details. Python supplies numbers, citations
-and allocation totals. No literal figures or placeholders in rationale, details,
-findings or reasons. Reference exact copy or timestamps for edits. Include visible
-tests as analyzed with every arm ID and qualitative finding, no unsupported causality.
-Rankings are not experiments. For a proposed test use null comparison_id, two arms,
-varied and held_fixed lists and a decision_rule covering both metrics. Python adds
-recognized price and timing. Do not send new allocations."""
+from recommendation import PROMPT
+from clearance import apply, material, descriptions_for, validate_evidence
+import math
 
 
 def submit(t, x, locked, args, context):
@@ -35,7 +22,6 @@ def submit(t, x, locked, args, context):
             'submit exactly the four narrative fields')
     for field in fields-{'rationale'}:
         require(isinstance(args[field],list) and all(isinstance(a,dict) for a in args[field]),field)
-    t.tests()
     refs = args['evidence_refs_json']
     require(refs and all(a['detail'] and a['source_id'] in sources(t.e) for a in refs),'visible citations')
     for a in args['creative_recommendations_json']:
@@ -45,7 +31,7 @@ def submit(t, x, locked, args, context):
         if a['status']=='analyzed':
             require(a.get('comparison_id'),
                     'No test ID. For regional rankings use comparisons_json: [], qualitative rationale and no digits in evidence details.')
-            t.tests(a['comparison_id'])
+            require(a['comparison_id'] in context['evidence']['tests'],'unknown comparison')
         for k in ('arms','varied','held_fixed'):
             require(isinstance(a[k],list) and all(isinstance(v,str) for v in a[k]),k)
         require((a['status']=='analyzed' and a['finding'] and a['comparison_id'] in
@@ -53,7 +39,7 @@ def submit(t, x, locked, args, context):
                 (a['status']=='proposed' and a['comparison_id'] is None and a['decision_rule']),
                 'invalid comparison')
     require(numbers(args)<=numbers([locked,context['request'],context['brief'],context['evidence'],
-                                    context['observations'],context.get('test_terms')]),
+                                    context['observations'],context.get('reference_test_terms')]),
             'unsupported numbers: calculate first')
     plan = {**locked, **ground(t.e,x,args,locked)}
     errors = check(t.e,x,plan)
@@ -71,109 +57,130 @@ def estimate(prompt, data):
     return 64 + (len((prompt+wire).encode('utf8'))+2)//3
 
 
-def fit_context(base,memory,state,prompt,remaining,stage):
-    cap = min(remaining,6500)
-    context = dict(base,**state,observations={},output_token_limit=2048)
-    omitted = []
-    # Prefer recent observations. Never cut a record or drop a scope for space.
-    for key,value in reversed(list(memory.items())):
-        context['observations'][key] = value
-        if estimate(prompt,context)>cap-512:
-            del context['observations'][key]
-            omitted.append(key)
-    if omitted:
-        context['omitted_observations'] = omitted
-    size = estimate(prompt,context)
-    limit = min(1536 if stage=='decision' else 2048,cap-size)
-    context['output_token_limit'] = max(0,limit)
-    return context,size
+def lock(t,reply):
+    require(isinstance(reply,dict),'return a final recommendation object')
+    rows = reply['allocations_json']
+    require(isinstance(rows,list),'allocations_json must be a list')
+    order = []
+    for row in rows:
+        amount = row['allocation_usd']
+        require(type(amount) in (int,float) and math.isfinite(amount) and amount>0
+                and round(amount,2)==amount,'positive dollar amounts with at most two decimals')
+        order.append(dict(scope_id=row['scope']['scope_id'],ad_id=row['ad_variant_id']))
+    constraints = reply.get('constraints',[])
+    require(isinstance(constraints,list),'constraints must be an array')
+    x = rules(t.e,constraints,order)
+    x.update(eligible_only=True,requested_allocations=rows)
+    reviews = {}
+    deliveries = {d['delivery_id']:d for d in t.rows if d['ad_source']=='campaign' and d['scope']['eligible']}
+    for review in reply.get('clearances',[]):
+        did = review['delivery_id']
+        require(did not in reviews and did in deliveries,'invalid delivery for clearance')
+        source = material(deliveries[did],t.r)
+        validate_evidence(source,descriptions_for(source,t.cache),review['evidence'])
+        reviews[did] = dict(source=source,approved=True,evidence=review['evidence'],reason=review['reason'])
+    apply(x,reviews)
+    booked = decide(t.e,x)
+    require(booked['allocations_json']==rows,
+            'Ineligible, uncleared or over-cap placement. Permitted subset: '+
+            json.dumps(booked['allocations_json']))
+    errors = check(t.e,x,dict(booked,**template(t.e,booked,x)))
+    require(not errors,str(errors))
+    return x,booked
 
 
-def run_agent(e, cache, choose=None):
-    calls, history, rounds = [], [], []
-    trace = dict(actions=history,calls=calls,rounds=rounds,fallback=False,prose_fallback=False)
-    t = Tools(e,cache,calls)
-    base = dict(request=t.r,brief=e['brief'])
+def run_agent(e,cache,choose=None):
+    history,calls,rounds = [],[],[]
     budget = int(os.getenv('PLANNING_TOKEN_BUDGET','16000'))
     require(budget>0,'positive planning budget required')
-    trace['planning_token_budget'] = budget
-    memory = {}
+    trace = dict(actions=history,calls=calls,rounds=rounds,fallback=False,prose_fallback=False,
+                 architecture='evidence_first',planning_token_budget=budget)
+    t = Tools(e,cache,calls)
+    t.scopes()
+    t.evidence(include_ineligible=True)
+    t.peers()
+    baseline = rules(e,[],None)
+    baseline['eligible_only'] = True
+    reference = decide(e,baseline)
+    view,details = decision_view(e,cache,baseline)
+    base = dict(request=t.r,brief=e['brief'],evidence=view,
+                reference_allocation=reference['allocations_json'],
+                reference_balance=reference['unallocated_budget_usd'],
+                limits={k:baseline[k] for k in ('brief_budget','shared_cap','shared_ads','minimum','block','values')})
+    try:
+        base['reference_test_terms'] = feasibility(e,base['reference_balance'])
+    except ERRORS as error:
+        base['timing_error'] = str(error)[:160]
+    history.append(dict(action=dict(tool='prepare_evidence',args={}),result=reference))
     locked = None
-
-    def request(stage,prompt,**state):
+    correction = {}
+    for turn in range(MAX_DECISIONS):
         spent = sum(c['input']+c['output'] for c in calls)
         if choose:
-            spent += sum(v['estimated_input']+estimate('',v.get('reply')) for v in rounds)
-        context,size = fit_context(base,memory,state,prompt,budget-spent,stage)
-        event = dict(stage=stage,context=context,estimated_input=size)
+            spent = sum(v['estimated_input']+estimate('',v.get('reply')) for v in rounds)
+        remaining = budget-spent
+        context = dict(base,**correction,observations={},decision_rounds_remaining=MAX_DECISIONS-turn,
+                       output_token_limit=2048)
+        omitted = []
+        for key,detail in reversed(list(details.items())):
+            context['observations'][key] = detail
+            if estimate(PROMPT,context)>min(remaining-1536,9000):
+                del context['observations'][key]
+                omitted.append(key)
+        if omitted:
+            context['omitted_observations'] = omitted
+        size = estimate(PROMPT,context)
+        context['output_token_limit'] = max(0,min(2048,remaining-size))
+        event = dict(stage='decision',context=context,estimated_input=size)
         rounds.append(event)
         if context['output_token_limit']<256:
             event['skipped'] = 'insufficient planning budget'
-            return None
+            break
         try:
-            reply = choose(context) if choose else ask(calls,stage,prompt,context,
-                                                      lambda a:require(isinstance(a,dict),'object'))
+            reply = choose(context) if choose else ask(calls,'decision',PROMPT,context,
+                lambda a:require(isinstance(a,dict),'expected object'))
         except (SystemExit,OSError,ValueError,KeyError,TypeError) as error:
-            if stage!='explain':
+            if locked is None:
                 raise
             event['transport_error'] = type(error).__name__
-            return None
+            break
         event['reply'] = reply
-        return reply
-
-    for turn in range(MAX_DECISIONS):
-        reply = request('decision',DECIDE,decision_rounds_remaining=MAX_DECISIONS-turn)
-        if rounds[-1].get('skipped'):
-            break
+        action = dict(action=dict(tool='recommend',args=reply))
+        history.append(action)
         try:
-            require(isinstance(reply,dict),'expected plan object')
-            x,candidate,observations = execute_plan(t,reply,history)
-            errors = check(e,x,dict(candidate,**template(e,candidate,x)))
-            require(not errors,str(errors))
-            trace['execution_plan'] = reply
-            memory = observations
-            locked = candidate
-            break
-        except ERRORS + (RecursionError,) as err:
-            memory = dict(correction=str(err)[:200])
-            history.append(dict(action=dict(tool='invalid',args={}),error=memory['correction']))
+            if locked is None:
+                x,locked = lock(t,reply)
+                refs = reply.get('evidence_refs_json')
+                if isinstance(refs,list):
+                    cited = [r.get('source_id') for r in refs if isinstance(r,dict)]
+                    x['audit_deliveries'] = sorted(d['delivery_id'] for d in t.rows
+                                                  if d['delivery_id'] in cited)
+                if x['reviews']:
+                    history.append(dict(action=dict(tool='review_creative',args={}),result=x['reviews']))
+                history.append(dict(action=dict(tool='allocate',args={}),result=locked))
+            require(reply['allocations_json']==locked['allocations_json'],'keep verified amounts unchanged')
+            args = {k:reply[k] for k in ('rationale','comparisons_json','creative_recommendations_json','evidence_refs_json')}
+            plan = submit(t,x,locked,args,context)
+        except ERRORS + (StopIteration,) as error:
+            reason = str(error)[:600]
+            if isinstance(error,KeyError):
+                reason = 'Missing or unknown field or ID: '+reason
+            action['error'] = event['error'] = reason
+            correction = dict(correction=reason,previous_answer=reply)
+            if locked is not None:
+                correction['verified_allocations'] = locked['allocations_json']
+            continue
+        history.append(dict(action=dict(tool='submit_plan',args=args),result='accepted'))
+        return x,plan,trace
 
-    if locked is not None:
-        # Rebuild the view so signed overrides and clearance decisions are current.
-        base['evidence'] = package(e,cache,x)
-        state = dict(bookings=locked['allocations_json'],balance=locked['unallocated_budget_usd'],
-                     constraints=x['constraints'],answer_requirements=reply['answer_requirements'],
-                     unresolved_requirements=reply['unresolved_requirements'])
-        try:
-            state['test_terms'] = feasibility(e,state['balance'])
-        except ERRORS as err:
-            state['timing_error'] = str(err)[:160]
-        for _ in range(2):
-            reply = request('explain',EXPLAIN,**state)
-            if rounds[-1].get('skipped') or rounds[-1].get('transport_error'):
-                break
-            args = reply.get('args') if isinstance(reply,dict) and reply.get('tool')=='submit_plan' else reply
-            event = dict(action=dict(tool='submit_plan',args=args))
-            history.append(event)
-            try:
-                require(isinstance(args,dict),'expected explanation object')
-                plan = submit(t,x,locked,args,rounds[-1]['context'])
-            except ERRORS as err:
-                event['error'] = state['correction'] = str(err)[:200]
-                continue
-            event['result'] = 'accepted'
-            return x,plan,trace
-        plan = dict(locked,**template(e,locked,x))
-        errors = check(e,x,plan)
-        if not errors:
-            history.append(dict(action=dict(tool='template',args={}),prose_fallback=True,
-                                result='accepted'))
-            trace['prose_fallback'] = True
-            return x,plan,trace
-        trace['lock_errors'] = errors
-    x = rules(e,[],[])
-    plan = decide(e,x)
-    plan.update(creative_recommendations_json=[],comparisons_json=[],evidence_refs_json=[],
-                rationale='Hold all funds until the evidence and plan can be verified.')
-    trace['fallback'] = True
+    if locked is None:
+        x = rules(e,[],[])
+        x['eligible_only'] = True
+        locked = decide(e,x)
+        trace['fallback'] = True
+    else:
+        trace['prose_fallback'] = True
+    plan = dict(locked,**template(e,locked,x))
+    history.append(dict(action=dict(tool='template',args={}),result='accepted',
+                        prose_fallback=trace['prose_fallback']))
     return x,plan,trace

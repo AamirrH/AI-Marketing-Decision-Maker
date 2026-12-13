@@ -12,6 +12,8 @@ def decide(e, x):
     shared = x['shared_cap'] if x['shared_cap'] is not None else funds
     candidates, metrics, allocations = [], [], []
     ranking = x.get('ranked_options')
+    requested = {(a['scope']['scope_id'],a['ad_variant_id']):a['allocation_usd']
+                 for a in x.get('requested_allocations',[])}
     block = x['block'] if 'block' in x else any(t in r['question'].lower() for t in ('no partial blocks', 'full-budget alternatives'))
     pool = e
     if x.get('eligible_only'):
@@ -50,14 +52,16 @@ def decide(e, x):
         candidates.append((-score, sid, aid, cap))
     for _, sid, aid, cap in sorted(candidates):
         amount = min(remaining, caps[sid], cap, shared if aid in x['shared_ads'] else funds)
+        if 'requested_allocations' in x:
+            amount = min(amount, requested.get((sid,aid),0))
         if block and amount < cap:
             continue
         if amount > 0:
             allocations.append(dict(ad_variant_id=aid, scope=dict(scope_id=sid), allocation_usd=amount))
             remaining = round(remaining - amount, 2)
-            caps[sid] -= amount
+            caps[sid] = round(caps[sid]-amount,2)
             if aid in x['shared_ads']:
-                shared -= amount
+                shared = round(shared-amount,2)
             if block:
                 break
     return dict(allocations_json=allocations, decision_metrics_json=metrics,

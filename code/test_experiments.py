@@ -53,21 +53,18 @@ class ExperimentTests(unittest.TestCase):
         e = self.store.start(read('sample_marketing_requests')[0])
         attempts = iter([True,False])
         def choose(ctx):
-            if 'bookings' not in ctx:
-                from benchmark import default_plan
-                return default_plan()
             cid,test = next(iter(ctx['evidence']['tests'].items()))
             arms = list(test['assignment'])
-            return dict(tool='submit_plan',args=dict(rationale='Respect the secondary ceiling.',
+            return dict(allocations_json=ctx['reference_allocation'],rationale='Respect the secondary ceiling.',
                 evidence_refs_json=[dict(source_id=cid,detail='Assignment records')],
                 creative_recommendations_json=[],comparisons_json=[dict(status='analyzed',
                     comparison_id=cid,arms=arms[:1] if next(attempts) else arms,
                     varied=test['varied'],held_fixed=test['held_fixed'],
-                    finding='The cheaper variant missed the ceiling.')]))
+                    finding='The cheaper variant missed the ceiling.')])
         e['request'] = dict(e['request'],question='Analyze the completed comparison.')
         _,plan,trace = run_agent(e,{},choose)
         self.assertFalse(trace['fallback'])
-        self.assertIn('each visible experimental arm',trace['actions'][3]['error'])
+        self.assertIn('each visible experimental arm',trace['rounds'][0]['error'])
         finding = plan['comparisons_json'][0]['finding']
         self.assertIn('12.0%',finding)
         self.assertIn('4.0%',finding)

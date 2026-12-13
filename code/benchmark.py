@@ -1,4 +1,4 @@
-"""Network-free two-turn benchmark. No scored files, cache or reports are written."""
+"""Network-free reference replay. No scored files, cache or reports are written."""
 import json
 from contextlib import closing
 from statistics import mean, median
@@ -20,8 +20,6 @@ def default_plan():
 
 
 def scripted(context):
-    if 'bookings' not in context:
-        return default_plan()
     view = context['evidence']
     refs = [dict(source_id=s['scope_id'],detail='Scope eligibility and capacity')
             for s in view['scopes']]
@@ -29,7 +27,8 @@ def scripted(context):
                   varied=t['varied'],held_fixed=t['held_fixed'],
                   finding='Interpret differences in light of assignment limitations.')
              for cid,t in view['tests'].items()]
-    return dict(rationale='Reassess as settled evidence or inventory changes.',
+    return dict(allocations_json=context['reference_allocation'],
+                rationale='Reassess as settled evidence or inventory changes.',
                 evidence_refs_json=refs,comparisons_json=tests,creative_recommendations_json=[])
 
 
@@ -53,7 +52,7 @@ def benchmark():
             errors = check(e,x,plan)
             if store.replay(r,e)!=e:
                 errors.append('source replay')
-            if stage!='evaluate' or [a['stage'] for a in rounds]!=['decision','explain']:
+            if stage!='evaluate' or [a['stage'] for a in rounds]!=['decision']:
                 errors.append('rounds')
             if trace['fallback'] or trace['prose_fallback']:
                 errors.append('fallback')

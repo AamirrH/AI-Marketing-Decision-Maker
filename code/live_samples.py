@@ -26,8 +26,11 @@ def usage(trace):
     tokens = {k:sum(c[k] for c in calls) for k in ('input','output')}
     explanations = [{k:c.get(k) for k in ('model','finish_reason','native_finish_reason',
                     'requested_reasoning','reasoning_tokens','output','output_limit','empty_content','invalid')}
-                    for c in calls if c.get('stage')=='explain']
-    return dict(resumed_calls=sum(bool(c.get('resumed')) for c in calls),
+                    for c in calls if c.get('stage')=='explain' or
+                    (trace.get('architecture')=='evidence_first' and c.get('stage')=='decision')]
+    return dict(architecture=trace.get('architecture'),
+                decision_errors=[r['error'] for r in trace['rounds'] if 'error' in r],
+                resumed_calls=sum(bool(c.get('resumed')) for c in calls),
                 new_model_calls=sum(not c.get('resumed') for c in calls),
                 estimated_case_usd=round(sum(c.get('cost',0) for c in calls),8),
                 explanations=explanations,model_calls=len(calls),input_tokens=tokens['input'],output_tokens=tokens['output'],

@@ -74,8 +74,8 @@ class QuotaTests(unittest.TestCase):
             e = store.start(r)
             e.fetch(scopes_only=True)
             e.fetch(include_ineligible=True)
-            draft = scripted(dict(bookings=[],evidence=package(e,{})))
-            send.side_effect = [response(scripted({})),HTTPError('mock',429,'limit',{},
+            draft = scripted(dict(reference_allocation=[],evidence=package(e,{})))
+            send.side_effect = [response({}),HTTPError('mock',429,'limit',{},
                 io.BytesIO(b'{"error":{"details":[{"quotaId":"PerDay"}]}}')),response(draft)]
             with self.assertRaises(Paused):
                 live_samples.run(store,[r],True,use_gemini=True)

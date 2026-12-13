@@ -74,8 +74,8 @@ class BedrockTests(unittest.TestCase):
             e = store.start(r)
             e.fetch(scopes_only=True)
             e.fetch(include_ineligible=True)
-            draft = scripted(dict(bookings=[],evidence=package(e,{})))
-            replies = [response(json.dumps(scripted({}))),response(json.dumps(draft))]
+            draft = scripted(dict(reference_allocation=[],evidence=package(e,{})))
+            replies = [response('{}'),response(json.dumps(draft))]
             with patch.object(bedrock,'ROOT',Path(folder)),patch.dict('os.environ',
                     dict(self.settings,AWS_REGION='ap-southeast-2',BEDROCK_MODEL=bedrock.GLOBAL_MODEL),clear=True),patch.object(live_samples,'BASE',Path(folder)),patch.object(
                     bedrock,'client',None),patch('bedrock.build_opener') as opener,patch('builtins.print'):

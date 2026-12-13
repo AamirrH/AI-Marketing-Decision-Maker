@@ -42,7 +42,7 @@ def ask(calls, stage, prompt, data, validate, media=None):
                     contents=[dict(role='user',parts=parts)],
                     generationConfig=dict(temperature=0,responseMimeType='application/json'))
         if stage=='decision':
-            from planner import schema
+            from recommendation import schema
             body['generationConfig']['responseJsonSchema'] = schema()
         thinking = client.thinking_budget if client else os.getenv('GEMINI_EXPLANATION_THINKING_BUDGET')
         if stage=='explain' and not media and thinking:
