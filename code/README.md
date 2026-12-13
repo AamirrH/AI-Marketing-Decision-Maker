@@ -16,40 +16,61 @@ For validation and reports run
 The sample check compares placement amounts and available primary and secondary
 values against all 37 examples. It does not grade prose.
 
-## Compact planning
+## Request-first planning
 
-The model paths start with cached media preprocessing. Python loads all
-case scopes and cutoff-visible campaign deliveries, including short summaries
-of excluded placements. Only eligible inventory enters allocation. The model
-sees the request, brief, scope dimensions (including audience, age, language,
-device, OS and channel), ads, measurement status, selected report IDs, limits,
-A/B summaries and media excerpts. Pending rates and pass flags remain null.
-The video opening is not necessarily part of the served interval.
+The plain main command above uses the offline baseline. To exercise the live
+planner on one worked example with a configured free Gemini project, run
 
-The default flow has two planner responses. First the model chooses actions.
-Python runs the reads, verifies and locks an allocation, then requests four
-qualitative fields. Python renders numerical facts and citations. The model
-cannot replace dollar amounts in the explanation.
+    python code/live_samples.py --gemini --case case_02
 
-Example decision payload
+Cached media preprocessing runs separately. The first decision receives the
+request, its campaign brief and the operation contract in planner.py. Gemini
+also gets a response schema. No case records enter this first prompt.
+The planner returns one plan. For example, this plan audits a quoted count
+without restricting funding to deliveries matching that claim.
 
 ```json
-{"actions":[{"tool":"compare_candidates","args":{}},{"tool":"get_ab_tests","args":{}},{"tool":"allocate","args":{}}]}
+{
+  "intent": "Check the reported count and book eligible inventory",
+  "parameters": [{"id":"claim","source":"question","quote":"30 Chicago kit requests","value":30,"unit":"count"}],
+  "steps": [
+    {"id":"history","op":"retrieve","source":"deliveries","include_ineligible":true},
+    {"id":"audit","op":"compute_metrics","from":"history","level":"delivery"},
+    {"id":"matches","op":"filter","from":"audit","where":[["region","eq","Chicago"],["qualifying_outcomes","eq","$parameters.claim"]]},
+    {"id":"options","op":"compute_metrics","from":"history","level":"placement","eligible_only":true},
+    {"id":"booking","op":"allocate","from":"options"}
+  ],
+  "answer_requirements":["Explain the eligibility of the matching audience"],
+  "unresolved_requirements":[]
+}
 ```
 
-A batch executes locally in sequence. Allocation runs after reads and reviews,
-and before requested test feasibility. A batch of reads alone implies default
-allocation unless the model sets `investigate` to true to see observations
-before deciding. Use `get_evidence` with specific delivery IDs for underlying
-reports, `get_media` with ad_ids for cached detail, and `get_peer_evidence`
-for separate peer context. Peers cannot receive funding. The planner may
-supply quoted constraints or an exclusive ordered list of placements. Omit
-ranked_options for objective order. An explicit empty list means hold.
+Use exact quotes from the current question or brief. Gemini sends where and
+expression arrays as JSON strings. Python accepts decoded arrays too. Numeric
+literals in expressions are limited to 0, 1, 100 and 1000 for common arithmetic.
+Use parameter references for other numbers. Parameter checks validate quoted
+numbers and unit labels. Meaning and unit compatibility still need review.
+
+The executor supports retrieve, compute_metrics, filter, select, calculate,
+aggregate, compare, rank, analyze_experiment, inspect_creative, allocate and
+simulate. Steps reference earlier ids. For a regional comparison, calculate
+yield per placement, aggregate the median by region, compare on region to
+attach that median, then filter on the result. A filter restricts the pool.
+An explicit rank also changes order. Only campaign placement rows may fund
+a booking. The allocator rechecks full placement history, caps and settlement.
+Peer data and forecasts cannot be booked. A material unresolved requirement
+holds the entire budget. Unsupported operations get one correction.
+
+The writer receives scope dimensions, pending and excluded evidence, ad and
+experiment summaries, selected results, answer requirements and locked totals.
+Terminal filtered delivery metrics also supply cited facts to the template.
+Check execution_plan, rounds and actions in the sample trace. A missing
+execution_plan indicates no validated lock. Review any omitted_observations.
 
 ### Limits and traces
 
-- Up to three decision rounds, twelve pre-explanation actions, four targeted
-  media or clearance operations, one explanation and one correction.
+- Up to two planning attempts, 24 steps per plan, four distinct clearance
+  deliveries, one explanation and one correction.
   The ordinary path needs one decision and one explanation. Auxiliary
   inference, provider retries and separate evaluation add traffic.
 - The process environment variable `PLANNING_TOKEN_BUDGET` defaults to 16000
@@ -82,7 +103,7 @@ media cache and cannot establish real model behavior, reasoning-token usage,
 semantic accuracy or the cost of optional tools.
 
 At this revision all 37 scripted cases passed in two rounds. Estimated
-planning tokens per case averaged 6101 (median 6597, maximum 7815).
+planning tokens per case averaged 4802 (median 5004, maximum 5772).
 Estimated judge input averaged 5284 tokens, excluding the judge response.
 Do not treat these as provider usage. Actual usage belongs in the run report.
 
@@ -92,12 +113,12 @@ The allocator reconstructs recognized dated unit prices, shared caps, minimums
 and indivisible bookings from the request. Quoted model arguments must agree
 with the source. Unrecognized formulations may need review.
 
-Call review_creative(delivery_ids) before allocating gated placements. The
+Use inspect_creative with review set to true before allocating gated placements. The
 reviewer uses the current approval, copy, CTA, file hashes, cached descriptions
 and served video window. A missing clearance keeps the placement unfunded.
-Reallocate after reviewing. Cache quality and interpretation still matter.
+Cache quality and interpretation still matter.
 
-After allocate, calculate_test_feasibility() returns the cost, remaining funds
+After allocate, simulate in test mode returns the cost, remaining funds
 and available timing checks for recognized offers. Supply distinct arms,
 changed and controlled elements and a switch rule naming both metric IDs.
 Python adds the computed feasibility fields. Proposed costs never reduce
@@ -118,7 +139,7 @@ survive to the evaluator. Inspect REVIEW and FAIL verdicts before submission.
 
 ## Explanation routing and diagnostics
 
-The decision model still selects tools and placements. To use a separate
+The planner selects operations and restrictions. To use a separate
 OpenRouter writer, set EXPLANATION_MODEL to the desired JSON-capable model ID
 in the root configuration or process environment. An empty or absent setting
 uses LLM_MODEL. The sample runner checks the writer's :free suffix too.
