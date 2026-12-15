@@ -11,6 +11,9 @@ sys.path.insert(0, str(HERE.parent))
 from evidence import ROOT, DATA, read, Store
 from media import ask, require, CACHE
 from verify import check
+from clearance import replay_clearance
+from requirements_check import evaluate_plan
+from grounding import ground, template
 from main import compact
 
 TRACES = HERE.parent/'traces'
@@ -22,7 +25,7 @@ def load(path):
 
 def report(calls, count, cached):
     lines = ['# Run usage', '', f'{count} requests. Cached media files reused: {cached}.',
-             'OpenRouter costs use response usage. Direct Gemini estimates use configured token rates.',
+             'OpenRouter costs use response usage. Direct Gemini estimates use configured token rates. Bedrock Nova 2 Lite estimates use USD 0.30 input and 2.50 output per million tokens.',
              '', '|Provider / model / stage|Calls|Input|Output|Tokens|Estimated USD|',
              '|---|---:|---:|---:|---:|---:|']
     stats = defaultdict(list)
@@ -42,7 +45,7 @@ def evaluate(gemini):
     store = Store()
     media = load(TRACES/'media.json')
     calls = list(media)
-    cache = load(CACHE) if gemini else {}
+    cache = load(CACHE) if CACHE.exists() else {}
     source = {r['case_id']:r for r in read('marketing_requests')}
     output = ROOT/'output.csv'
     require(b'\r' not in output.read_bytes(), 'line endings')
@@ -69,8 +72,21 @@ def evaluate(gemini):
                 else:
                     plan[key] = float(v) if key=='unallocated_budget_usd' else v
             errors = check(e,trace['extraction'],plan)
-            if store.collect(source[cid]) != e:
+            if store.replay(source[cid],e) != e:
                 errors.append('source mismatch')
+            if 'queries' in e and 'actions' in trace and not trace['fallback']:
+                try:
+                    replay_clearance(trace,cache)
+                    event = trace['actions'][-1]
+                    args = event['action']['args']
+                    if event['action']['tool']=='template':
+                        narrative = template(e,plan,trace['extraction'])
+                    else:
+                        narrative = ground(e,trace['extraction'],args,plan)
+                    if any(plan[k]!=v for k,v in narrative.items()):
+                        errors.append('grounding mismatch')
+                except (KeyError,TypeError,ValueError,IndexError):
+                    errors.append('invalid claim sources')
             if trace['calculations'] != plan:
                 errors.append('trace mismatch')
             for m in plan['decision_metrics_json']:
@@ -88,16 +104,14 @@ def evaluate(gemini):
                 comment = 'Check placement clearance against original media.'
             audit = []
             if gemini:
-                def validate(a):
-                    require(a['verdict'] in ('PASS','FAIL','REVIEW') and isinstance(a['reason'],str),'verdict')
-                paths = {p for d in e['deliveries'] for p in (d['media_path'] or '').splitlines() if p}
-                result = ask(audit,'evaluate','Independently assess retrieved evidence, reasoning, calculations, comparison validity, creative claims, and decision against the request. Return verdict PASS, FAIL or REVIEW and reason.',
-                             dict(trace=trace,media={p:cache[p] for p in paths}),validate)
+                result = evaluate_plan(e,trace['extraction'],plan,cache,audit)
                 calls.extend(audit)
                 if result:
                     verdict, comment = result['verdict'], result['reason']
                 else:
                     comment = 'Judge validation failed.'
+            if (trace.get('fallback') or trace.get('prose_fallback')) and verdict=='PASS':
+                verdict, comment = 'REVIEW', 'Fallback requires review. '+comment
             if errors:
                 verdict, comment = 'FAIL', ', '.join(errors)
             failures += verdict=='FAIL'
@@ -116,8 +130,16 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--gemini', action='store_true')
     mode.add_argument('--openrouter', action='store_true')
+    mode.add_argument('--bedrock', action='store_true')
+    parser.add_argument('--allow-paid', action='store_true',help='allow paid models')
     args = parser.parse_args()
+    import gemini as google
+    if args.gemini:
+        google.configure(args.allow_paid)
+    if args.bedrock:
+        import bedrock
+        bedrock.configure(args.allow_paid)
     if args.openrouter:
         import router
         router.configure()
-    raise SystemExit(bool(evaluate(args.gemini or args.openrouter)))
+    raise SystemExit(bool(google.cli(lambda:evaluate(args.gemini or args.openrouter or args.bedrock))))

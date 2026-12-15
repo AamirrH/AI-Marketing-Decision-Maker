@@ -11,14 +11,22 @@ def decide(e, x):
             for s in e['scopes']}
     shared = x['shared_cap'] if x['shared_cap'] is not None else funds
     candidates, metrics, allocations = [], [], []
-    block = any(t in r['question'].lower() for t in ('no partial blocks', 'full-budget alternatives'))
-    for (sid, aid), ds in placements(e).items():
+    ranking = x.get('ranked_options')
+    requested = {(a['scope']['scope_id'],a['ad_variant_id']):a['allocation_usd']
+                 for a in x.get('requested_allocations',[])}
+    block = x['block'] if 'block' in x else any(t in r['question'].lower() for t in ('no partial blocks', 'full-budget alternatives'))
+    pool = e
+    if x.get('eligible_only'):
+        pool = dict(e, deliveries=[d for d in e['deliveries'] if d['scope']['eligible']])
+    for (sid, aid), ds in placements(pool).items():
         d = ds[0]
         limit = active(d, r)
         cap = limit.get('max_spend_usd')
         cap = funds if cap is None else cap
         m = measure(r, ds, unit(d, r, x), cap if block else None)
         metrics.append(m)
+        if 'allowed' in x and dict(scope_id=sid,ad_id=aid) not in x['allowed']:
+            continue
         p = m['primary']
         n, spend = m['qualifying_outcomes'], m['spend_usd']
         if block and n and spend and r['objective'] == 'max_confirmed_outcomes':
@@ -36,15 +44,24 @@ def decide(e, x):
             score = p['value'] / (cap if block else spend)
         elif r['objective'] == 'max_confirmed_outcomes':
             score = floor(min(remaining, cap, caps[sid])*score)
+        if ranking is not None:
+            option = dict(scope_id=sid, ad_id=aid)
+            if option not in ranking:
+                continue
+            score = -ranking.index(option)
         candidates.append((-score, sid, aid, cap))
     for _, sid, aid, cap in sorted(candidates):
         amount = min(remaining, caps[sid], cap, shared if aid in x['shared_ads'] else funds)
+        if 'requested_allocations' in x:
+            amount = min(amount, requested.get((sid,aid),0))
+        if block and amount < cap:
+            continue
         if amount > 0:
             allocations.append(dict(ad_variant_id=aid, scope=dict(scope_id=sid), allocation_usd=amount))
             remaining = round(remaining - amount, 2)
-            caps[sid] -= amount
+            caps[sid] = round(caps[sid]-amount,2)
             if aid in x['shared_ads']:
-                shared -= amount
+                shared = round(shared-amount,2)
             if block:
                 break
     return dict(allocations_json=allocations, decision_metrics_json=metrics,

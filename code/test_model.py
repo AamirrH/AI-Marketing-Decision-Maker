@@ -22,6 +22,17 @@ def response(obj):
             GEMINI_API_KEY='placeholder', GEMINI_INPUT_USD_PER_MILLION='1',
             GEMINI_OUTPUT_USD_PER_MILLION='2')
 class OfflineModelTest(unittest.TestCase):
+    @patch.dict(os.environ,GEMINI_EXPLANATION_MODEL='writer',GEMINI_EXPLANATION_THINKING_BUDGET='0')
+    @patch('urllib.request.urlopen')
+    def test_writer_thinking(self,send):
+        calls = []
+        for stage in ('decision','explain'):
+            send.return_value = response({'ok':True})
+            ask(calls,stage,'test',dict(output_token_limit=500),lambda a:None)
+            settings = json.loads(send.call_args.args[0].data)['generationConfig']
+            self.assertEqual(settings.get('thinkingConfig'),{'thinkingBudget':0} if stage=='explain' else None)
+        self.assertEqual([c['model'] for c in calls],['test','writer'])
+
     @patch('urllib.request.urlopen')
     def test_media_retry(self, send):
         send.side_effect = [response({}),response({'ok':True})]
